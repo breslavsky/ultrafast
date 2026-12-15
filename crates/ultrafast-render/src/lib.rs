@@ -1549,7 +1549,40 @@ impl Renderer {
                 root_of[rc.node] = rc.transforms.last().copied().unwrap_or(rc.node);
             }
         }
+        // Paint order: what is under (an over's `bg`) before what is over
+        // it, the rest in the order of their inputs.
+        let mut rank = vec![usize::MAX; n];
+        let mut next = 0;
+        let mut walk: Vec<(usize, bool)> = plan
+            .nodes
+            .iter()
+            .position(|pn| pn.id == output)
+            .or(n.checked_sub(1))
+            .map(|i| (i, false))
+            .into_iter()
+            .collect();
+        let mut seen = vec![false; n];
+        while let Some((i, done)) = walk.pop() {
+            if done {
+                rank[i] = next;
+                next += 1;
+                continue;
+            }
+            if std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            let pn = &plan.nodes[i];
+            walk.push((i, true));
+            let ports = pn.def.ports;
+            let mut inputs: Vec<(usize, usize)> = pn.inputs.iter().copied().enumerate().collect();
+            if inputs.len() == ports.len() {
+                // (An over's `bg` is painted first.)
+                inputs.sort_by_key(|(k, _)| (ports[*k] != "bg", *k));
+            }
+            walk.extend(inputs.into_iter().rev().map(|(_, j)| (j, false)));
+        }
         let mut out = Vec::new();
+        let mut order = Vec::new();
         for (i, pn) in plan.nodes.iter().enumerate() {
             let (lt, on) = local_time(pn, t);
             if !on || !reaches[i] {
@@ -1585,6 +1618,7 @@ impl Renderer {
                 .then(|| node_of(&pn.id).map(|n| geom::display_text(&n, lt)))
                 .flatten();
             let r = |v: f64| ((v * 10.0).round() / 10.0) as f32;
+            order.push(rank[root_of[i]].min(rank[i]));
             out.push((
                 Picked {
                     op: doc.nodes.get(&node).map(|n| n.op.clone()).unwrap_or_default(),
@@ -1595,7 +1629,11 @@ impl Renderer {
                 text,
             ));
         }
-        out
+        // Listed as painted, the bottom first.
+        let mut sorted: Vec<usize> = (0..out.len()).collect();
+        sorted.sort_by_key(|k| order[*k]);
+        let mut out: Vec<Option<(Picked, Option<String>)>> = out.into_iter().map(Some).collect();
+        sorted.into_iter().filter_map(|k| out[k].take()).collect()
     }
 
     /// Frame bounds of a node's vector content: its own, or the union over

@@ -274,3 +274,25 @@ fn issues_quote_a_scrambled_text_by_its_words() {
         brief.message
     );
 }
+
+/// `inspect` lists what is on screen as it is painted: what is under first,
+/// through overs (two inputs or a list), scenes and transforms.
+#[test]
+fn inspect_lists_as_painted() {
+    let mut r = Renderer::new(Device::new().unwrap()).unwrap();
+    let doc = r##"{"version":1,"format":{"width":400,"height":400,"fps":30,"duration":1},"output":"out","nodes":{
+      "far_box":{"op":"path","params":{"d":"M50 50H300V300H50Z","color":"#3050a0"}},
+      "near_box":{"op":"path","params":{"d":"M150 150H350V350H150Z","color":"#c04030"}},
+      "world":{"op":"scene2d","items":[{"source":"far_box","parallax":0.4},{"source":"near_box","parallax":1.0}]},
+      "cam":{"op":"camera2d","inputs":{"scene":"world"},"params":{"look":[200,200],"zoom":1}},
+      "a":{"op":"path","params":{"d":"M0 0H40V40H0Z","color":"#ffffff"}},
+      "b":{"op":"path","params":{"d":"M20 20H60V60H20Z","color":"#000000"}},
+      "moved":{"op":"transform","inputs":{"source":"b"},"params":{"anchor":[0,0],"position":[300,0]}},
+      "top":{"op":"path","params":{"d":"M10 300H90V390H10Z","color":"#00ff00"}},
+      "pair":{"op":"over","inputs":{"fg":"top","bg":"moved"}},
+      "out":{"op":"over","inputs":["cam","a","pair"]}}}"##;
+    let d = Document::from_json(doc).unwrap();
+    r.render_rgba8(&d, 0.5).unwrap();
+    let listed: Vec<String> = r.visible(&d, 0.5).into_iter().map(|v| v.element.node).collect();
+    assert_eq!(listed, ["far_box", "near_box", "a", "b", "top"]);
+}

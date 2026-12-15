@@ -206,7 +206,7 @@ fn look_props() -> serde_json::Map<String, Value> {
     props
 }
 
-const INSPECT: &str = "What is on screen at time `t`: every visible element (text, path, shape, image, video) with the document node to edit, its bounds in the frame and, for text, its words. Use it to find which node to change at a moment without reading the whole document.";
+const INSPECT: &str = "What is on screen at time `t`: every visible element (text, path, shape, image, video), listed as painted (the bottom first), with the document node to edit, its bounds in the frame and, for text, its words. Use it to find which node to change at a moment without reading the whole document.";
 
 const PROFILE: &str = "Where the document's GPU time goes: renders some frames with every render group timed on its own and returns milliseconds per frame per group (named by the nodes it renders) and the motion-blur samples each runs. Use it when a film renders slowly.";
 
