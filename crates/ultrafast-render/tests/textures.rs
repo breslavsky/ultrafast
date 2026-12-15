@@ -249,3 +249,51 @@ fn fill_and_outline_soft_and_rough_edges() {
     let still = path(json!({"rough": [6, 12]}));
     assert_eq!(edge(&draw(&mut r, still.clone(), 0.0)), edge(&draw(&mut r, still, 3.0)));
 }
+
+/// A path's soft edge is sized in the path's own space, as its outline is:
+/// its own scale (here keyed, and two ways, and turned) sizes it as a
+/// `transform` over it does, and the same as drawing it that size.
+#[test]
+fn a_soft_edge_scales_with_its_path() {
+    let mut r = Renderer::new(Device::new().unwrap()).unwrap();
+    let big = "M-400 -400h800v800h-800Z";
+    let path = |d: &str, more: Value| {
+        let mut p = json!({"d": d, "color": "#ff0000", "anchor": [0, 0], "position": [120, 80]});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"o": {"op": "path", "params": p}})
+    };
+    let moved = |d: &str, more: Value, by: Value| {
+        let mut p = json!({"d": d, "color": "#ff0000"});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"p": {"op": "path", "params": p},
+            "o": {"op": "transform", "inputs": {"source": "p"}, "params": by}})
+    };
+    // (How far apart in cover: the paint is one color.)
+    let apart = |a: &[u8], b: &[u8]| {
+        a.iter()
+            .zip(b)
+            .skip(3)
+            .step_by(4)
+            .map(|(x, y)| x.abs_diff(*y))
+            .max()
+            .unwrap()
+    };
+    // Scaled to a tenth: an edge 6 px soft, as the box drawn that size.
+    let own = draw(&mut r, path(big, json!({"scale": 0.1, "feather": 60})), 0.0);
+    let small = draw(&mut r, path(BOX, json!({"feather": 6})), 0.0);
+    assert!(apart(&own, &small) <= 1, "{}", apart(&own, &small));
+    assert!(at(&own, 120, 80)[3] > 250 && (60..200).contains(&at(&own, 120, 40)[3]));
+    let keys = json!({"keys": [{"t": 0, "v": 0.05, "ease": "linear"}, {"t": 2, "v": 0.15}]});
+    let keyed = draw(&mut r, path(big, json!({"scale": keys, "feather": 60})), 1.0);
+    assert!(apart(&keyed, &small) <= 1, "{}", apart(&keyed, &small));
+    // Two ways and turned: as a transform over it shows it.
+    let (scale, turn, d) = (json!([0.6, 0.3]), 30, "M-100 -100h200v200h-200Z");
+    let own = draw(
+        &mut r,
+        path(d, json!({"scale": scale, "rotation": turn, "feather": 20})),
+        0.0,
+    );
+    let by = json!({"anchor": [0, 0], "position": [120, 80], "scale": scale, "rotation": turn});
+    let under = draw(&mut r, moved(d, json!({"feather": 20}), by), 0.0);
+    assert!(apart(&own, &under) <= 3, "{}", apart(&own, &under));
+}

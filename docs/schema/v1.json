@@ -1839,7 +1839,7 @@
                         "$ref": "#/$defs/component_param"
                       }
                     ],
-                    "description": "softens the edge px. Default: 0."
+                    "description": "softens the edge px, sized with the path like its outline. Default: 0."
                   },
                   "fill_rule": {
                     "anyOf": [

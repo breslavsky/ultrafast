@@ -5263,9 +5263,14 @@ impl Spread {
 
     /// Of the blur `pn` with this `radius`, as the transforms it was pushed
     /// through scale, turn and stretch it: a round spot becomes an ellipse,
-    /// which blurs along the moved axes add up to.
+    /// which blurs along the moved axes add up to. A path's soft edge is
+    /// sized by the path's own scale and turn first (`texture::OWN`).
     pub(crate) fn of(pn: &plan::PlanNode, doc: &Document, at: At, radius: f64) -> Self {
-        let mut m = ops::Affine::IDENTITY;
+        let mut m = doc
+            .nodes
+            .get(&pn.id)
+            .and_then(|n| texture::own(n, local_time(pn, at).0))
+            .unwrap_or(ops::Affine::IDENTITY);
         for (id, chain) in &pn.under {
             if let (Some(node), Some(lt)) = (
                 doc.nodes.get(id),

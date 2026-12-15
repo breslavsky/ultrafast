@@ -96,6 +96,22 @@ impl Texture {
     }
 }
 
+/// The hidden params of a path's soft edge (a `blur`) that hold the path's
+/// own `scale` and `rotation`, which size the blur as they size the path
+/// (see `Spread::of`).
+pub(crate) const OWN: [(&str, &str); 2] = [("scale", "_own_scale"), ("rotation", "_own_rotation")];
+
+/// How the soft edge `n` (a `blur`) is scaled and turned with its path at
+/// its own time `t`, if it is a path's.
+pub(crate) fn own(n: &Node, t: f64) -> Option<ops::Affine> {
+    if !OWN.iter().any(|(_, own)| n.params.contains_key(*own)) {
+        return None;
+    }
+    let [sx, sy] = ultrafast_graph::Nums::of(n, OWN[0].1, [1.0, 1.0]).at(t);
+    let [turn] = ultrafast_graph::Nums::of(n, OWN[1].1, [0.0]).at(t);
+    Some(ops::Affine::rotate(turn.to_radians()).mul(ops::Affine::scale(sx, sy)))
+}
+
 fn positive(n: &Node, name: &str) -> bool {
     n.params.get(name).is_some_and(|p| match p {
         Param::Number(v) => *v > 0.0,
@@ -198,11 +214,16 @@ fn nodes(id: &str, n: &Node) -> Nodes {
         top = inked;
     }
     if let Some(radius) = feather {
+        // The soft edge is as wide in the path's own space as its outline:
+        // the path's own scale and turn size it with the shape.
+        let mut blur = node("blur", [("radius", radius)], [("source", top)]);
+        for (k, own) in OWN {
+            if let Some(p) = n.params.get(k) {
+                blur.params.insert(own.into(), p.clone());
+            }
+        }
         let soft = format!("{id}/soft");
-        out.insert(
-            soft.clone(),
-            clocked(node("blur", [("radius", radius)], [("source", top)])),
-        );
+        out.insert(soft.clone(), clocked(blur));
         top = soft;
     }
     // The last of them is the path, to what reads it.
@@ -249,6 +270,19 @@ mod tests {
     }
 
     #[test]
+    fn a_soft_edge_is_sized_with_its_path() {
+        let keys = json!({"keys": [{"t": 0, "v": [0.1, 0.2], "ease": "linear"}, {"t": 2, "v": [0.3, 0.4]}]});
+        let n = expanded(json!({"p": {"op": "path", "params": {"kind": "circle", "feather": 50,
+            "scale": keys, "rotation": 90, "position": [5, 6], "anchor": [1, 2]}}}));
+        assert_eq!(n["p"].op, "blur");
+        assert_eq!(n["p"].params["radius"], Param::Number(50.0));
+        let m = own(&n["p"], 1.0).unwrap().0;
+        // Scaled [0.2, 0.3], then turned a quarter: no move.
+        let want = [0.0, 0.2, -0.3, 0.0, 0.0, 0.0];
+        assert!(m.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9), "{m:?}");
+    }
+
+    #[test]
     fn an_outline_and_a_soft_edge() {
         let n = expanded(
             json!({"p": {"op": "path", "params": {"kind": "circle", "color": "#ff0000", "stroke": 4,
@@ -256,6 +290,7 @@ mod tests {
         );
         assert_eq!(n["p"].op, "blur");
         assert_eq!(n["p"].inputs["source"], "p/inked");
+        assert!(own(&n["p"], 0.0).is_none());
         assert_eq!(n["p/line"].params["color"], Param::Text("#000000".into()));
         assert_eq!(n["p/line"].params["stroke"], Param::Number(4.0));
         assert_eq!(n["p/line"].params["toon"], Param::Bool(false));

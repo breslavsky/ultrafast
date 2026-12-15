@@ -676,7 +676,7 @@ export interface PathParams {
   dash?: Param<number[]>;
   /** dash phase px. Default: 0. */
   dash_offset?: Param<number>;
-  /** softens the edge px. Default: 0. */
+  /** softens the edge px, sized with the path like its outline. Default: 0. */
   feather?: Param<number>;
   /** fill rule. Default: nonzero. */
   fill_rule?: Param<"nonzero" | "evenodd">;

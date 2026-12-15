@@ -804,7 +804,13 @@ fn filled(
             }
             "instances" => evaluate(id, n, fmt, lt, t).map_or(ops::EMPTY, |(p, _)| p.bounds),
             "blur" => {
-                let far = 3.0 * n.params.get("radius").and_then(|p| p.eval(lt)).map_or(8.0, |v| v[0]);
+                let radius = n.params.get("radius").and_then(|p| p.eval(lt)).map_or(8.0, |v| v[0]);
+                // (A path's soft edge grows with the path's own scale.)
+                let stretch = crate::texture::own(n, lt).map_or(1.0, |m| {
+                    let [a, b, c, d, ..] = m.0;
+                    a.hypot(b).max(c.hypot(d))
+                });
+                let far = 3.0 * radius * stretch;
                 match ins.first() {
                     Some(b) if b[0] <= b[2] => [b[0] - far, b[1] - far, b[2] + far, b[3] + far],
                     _ => ops::EMPTY,

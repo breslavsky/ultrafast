@@ -94,7 +94,7 @@ vector path (SVG data or preset), GPU exact-coverage raster; `fill` paints it wi
 - `stroke_color`: color - with `stroke`: fill with `color` and outline in this
 - `rough`: vec2|number = 0 - an uneven, hand-cut edge: [how far px, how long each unevenness is px]
 - `boil`: number = 0 - times a second a rough edge is drawn anew
-- `feather`: number = 0 - softens the edge px
+- `feather`: number = 0 - softens the edge px, sized with the path like its outline
 - `texture`: enum(none|paper|grain|brush|hatch|stipple|mottle|weave|fur|halftone) = none - marks that shade the paint and move, turn and zoom with the shape
 - `texture_amount`: number = 0.35 - 0..1, how strong
 - `texture_scale`: number = 1 - size of the marks

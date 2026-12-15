@@ -207,7 +207,12 @@ pub(super) const OPS: &[OpSchema] = &[
                 "an uneven, hand-cut edge: [how far px, how long each unevenness is px]",
             ),
             ("boil", "number", "0", "times a second a rough edge is drawn anew"),
-            ("feather", "number", "0", "softens the edge px"),
+            (
+                "feather",
+                "number",
+                "0",
+                "softens the edge px, sized with the path like its outline",
+            ),
             (
                 "texture",
                 "enum(none|paper|grain|brush|hatch|stipple|mottle|weave|fur|halftone)",

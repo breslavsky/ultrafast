@@ -316,7 +316,7 @@ class PathParams(TypedDict, total=False):
     d: Union[str, Animated, ComponentParam]  # SVG path data
     dash: Union[Numbers, Animated, ComponentParam]  # dash pattern [on, off, ...] px
     dash_offset: Union[float, Animated, ComponentParam]  # dash phase px. Default: 0.
-    feather: Union[float, Animated, ComponentParam]  # softens the edge px. Default: 0.
+    feather: Union[float, Animated, ComponentParam]  # softens the edge px, sized with the path like its outline. Default: 0.
     fill_rule: Union[Literal['nonzero', 'evenodd'], Animated, ComponentParam]  # fill rule. Default: nonzero.
     inner_radius: Union[float, Animated, ComponentParam]  # star inner radius. Default: 0.45 r.
     join: Union[Literal['miter', 'round', 'bevel'], Animated, ComponentParam]  # stroke joins. Default: miter.
