@@ -1497,10 +1497,15 @@ impl Hand {
     /// (degrees, clockwise from right): the wrist and palm along the middle
     /// finger's bone in the palm, the grip across the fist out of its thumb's
     /// side (as a marker held in it), a fingertip the way its finger points.
+    /// The grip is the pose's, as `point` puts it: what the hand holds stays
+    /// in it while its fingers tap and reach.
     fn point_way(&self, t: f64, offsets: &[[f64; 2]], point: Point) -> ([f64; 2], f64) {
         let r = self.turn(t);
         let wrist = self.wrist_at(t, offsets);
-        let p = self.reached(t, self.tapped(t), wrist, &r);
+        let p = match point {
+            Point::Grip => self.posed(t),
+            _ => self.reached(t, self.tapped(t), wrist, &r),
+        };
         let off = self.point_at(&p, &r, point);
         let s = seen(&p, self.arm, self.mirror, &r);
         let (a, b) = match point {
@@ -1894,6 +1899,30 @@ mod tests {
         assert!((p.fingers[0][0] - grip.fingers[0][0] - 16.0 * 0.4).abs() < 1e-9);
         assert_eq!(p.fingers[3], [10.0, 20.0, 30.0, 0.0]);
         assert_eq!(p.fingers[1], grip.fingers[1]);
+    }
+
+    #[test]
+    fn what_is_in_its_grip_stays_while_its_fingers_tap_and_reach() {
+        let n: Node = serde_json::from_value(serde_json::json!({"op": "hand",
+            "params": {"size": 0.9, "point": "grip", "position": [470, 812], "yaw": 220, "pitch": 30, "roll": 170,
+                       "pose": "grip", "wrist": [0, -15]},
+            "items": [{"reach": "thumb", "toward": -60, "to": [481.7, 815.6], "front": 9, "from": -0.05, "take": 0.01},
+                      {"reach": "thumb", "toward": -60, "to": [466.1, 802.8], "front": 9, "from": 0.45, "take": 0.18},
+                      {"tap": "index", "at": 0.8}]}))
+        .unwrap();
+        let points = Points::of(&n).unwrap();
+        let (thumb_a, thumb_b) = (points.at(0.3, Point::Tip(4)).0, points.at(0.7, Point::Tip(4)).0);
+        assert!(
+            (thumb_a[0] - thumb_b[0]).hypot(thumb_a[1] - thumb_b[1]) > 5.0,
+            "the thumb reaches"
+        );
+        for t in [0.0, 0.3, 0.5, 0.7, 0.8] {
+            let (grip, _) = points.at(t, Point::Grip);
+            assert!(
+                (grip[0] - 470.0).hypot(grip[1] - 812.0) < 1e-6,
+                "at {t}: the grip is at {grip:?}"
+            );
+        }
     }
 
     #[test]
