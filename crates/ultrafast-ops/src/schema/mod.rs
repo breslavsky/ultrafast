@@ -950,7 +950,7 @@ fn lights_on_nothing(
     fn shape(doc: &Document, n: &ultrafast_graph::Node, seen: &mut BTreeSet<String>) -> bool {
         match n.op.as_str() {
             "path" | "shape" => !matches!(n.params.get("toon"), Some(Param::Bool(false))),
-            "svg" | "lottie" | "block" | "code" | "captions" | "rig" | "instances" => true,
+            "svg" | "lottie" | "block" | "code" | "captions" | "rig" | "instances" | "hand" => true,
             op => draws(doc, op, seen),
         }
     }
@@ -1851,6 +1851,8 @@ mod tests {
         assert!(warned(r##""a":{"op":"text","params":{"text":"hi"}}"##));
         assert!(warned(r##""a":{"op":"path","params":{"d":"M0 0H9V9Z","toon":false}}"##));
         assert!(!warned(r##""a":{"op":"path","params":{"d":"M0 0H9V9Z"}}"##));
+        // A hand is drawn in paths the light outlines as one.
+        assert!(!warned(r##""a":{"op":"hand","params":{"pose":"open"}}"##));
         assert!(!warned(
             r##""a":{"op":"blur","inputs":{"source":"b"}},"b":{"op":"shape"}"##
         ));
