@@ -56,6 +56,20 @@ fn cuts_are_clean_under_motion_blur() {
     assert!(first.chunks(4).all(|p| p[0] == 0 && p[3] == 255));
 }
 
+/// What a shot is from its cut on is all there on its first frame, under
+/// motion blur too: its samples from before the cut read the cut.
+#[test]
+fn a_state_keyed_at_a_cut_is_all_there_on_its_first_frame() {
+    let mut r = renderer();
+    // The dot moves, so its frames are drawn sample by sample; it turns
+    // white at the cut.
+    let mut nodes = shots(json!([{"id": "a", "source": "red"}, {"id": "b", "source": "scene", "start": 1}]));
+    nodes["dot"]["params"]["color"] = json!({"keys": [[-1, "#0000ff", "hold"], [0, "#ffffff"]]});
+    let d = doc(nodes, true);
+    let first = draw(&mut r, &d, 30);
+    assert_eq!(at(&first, 3, 32), [255, 255, 255, 255]);
+}
+
 #[test]
 fn moving_a_shot_moves_everything_in_it() {
     let mut r = renderer();

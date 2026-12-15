@@ -578,6 +578,7 @@ impl WrittenTiming {
             offset: offset.unwrap_or(0.0),
             speed: self.speed,
             loop_duration: self.loop_duration,
+            span: None,
         };
         let cues = TimingCues {
             in_point: a,

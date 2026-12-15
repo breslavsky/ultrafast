@@ -30,6 +30,14 @@ pub struct Timing {
     /// Local time wraps at this duration.
     #[serde(rename = "loop", default, skip_serializing_if = "Option::is_none")]
     pub loop_duration: Option<f64>,
+    /// The time it is on, in parent time, that a motion-blurred frame in it
+    /// reads its samples from (a sample outside it reads its edge): a shot's
+    /// time on its sequence's clock, so the first frame after a cut never
+    /// shows what the shot was before the cut (a state keyed at the cut is
+    /// all there on it), nor its last what it is after. Worked out by the
+    /// sequence; never written.
+    #[serde(skip)]
+    pub span: Option<(f64, f64)>,
 }
 
 fn one() -> f64 {
@@ -50,6 +58,7 @@ impl Default for Timing {
             offset: 0.0,
             speed: 1.0,
             loop_duration: None,
+            span: None,
         }
     }
 }
@@ -80,18 +89,30 @@ pub fn resolve_chain(chain: &[Timing], t: f64) -> Option<f64> {
 
 /// Like [`resolve_chain`], with the windows judged at another time,
 /// `frame`: the samples of a motion-blurred frame read params at their own
-/// times and share the frame's windows, so a cut never blends two shots.
+/// times and share the frame's windows, so a cut never blends two shots;
+/// within a shot's [`Timing::span`], they read inside it.
 pub fn resolve_chain_at(chain: &[Timing], t: f64, frame: f64) -> Option<f64> {
     let (mut tau, mut shown) = (t, frame);
     for timing in chain {
         if !timing.contains(shown) {
             return None;
         }
+        // (A frame's time, worked out through several clocks, may be just
+        // short of a cut it is on.)
+        if let Some((a, b)) = timing.span
+            && (a - INSIDE..b - INSIDE).contains(&shown)
+        {
+            tau = tau.clamp(a, (b - INSIDE).max(a));
+        }
         tau = timing.local(tau);
         shown = timing.local(shown);
     }
     Some(tau)
 }
+
+/// How far inside a span's end a sample past it is read (the end itself
+/// is the next shot's), and how far short of its start a frame is in it.
+const INSIDE: f64 = 1e-6;
 
 #[cfg(test)]
 mod tests {
@@ -136,6 +157,29 @@ mod tests {
         // The inner window, in the outer's local time.
         assert_eq!(resolve_chain_at(&chain, 3.25, 2.75), Some(2.5));
         assert_eq!(resolve_chain_at(&chain, 2.75, 3.0), None);
+    }
+
+    #[test]
+    fn a_shots_samples_are_read_inside_its_span() {
+        let shot = Timing {
+            offset: 2.0,
+            span: Some((2.0, 3.0)),
+            ..Default::default()
+        };
+        let inner = Timing {
+            speed: 2.0,
+            ..Default::default()
+        };
+        let chain = [shot, inner];
+        // Its first frame: a sample before the cut reads the cut.
+        assert_eq!(resolve_chain_at(&chain, 1.99, 2.0), Some(0.0));
+        assert!((resolve_chain_at(&chain, 2.01, 2.0).unwrap() - 0.02).abs() < 1e-12);
+        // Its last: a sample after the next cut reads just before it.
+        let last = resolve_chain_at(&chain, 3.01, 2.99).unwrap();
+        assert!(last < 2.0 && last > 2.0 - 1e-5, "{last}");
+        // A frame outside its span (the sequence shows another shot then)
+        // reads its samples as they are.
+        assert!((resolve_chain_at(&chain, 3.25, 3.25).unwrap() - 2.5).abs() < 1e-12);
     }
 
     #[test]

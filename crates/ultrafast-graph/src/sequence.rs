@@ -591,8 +591,18 @@ impl Expander<'_> {
                 }
             }
         }
+        // When each is on: a shot stays under the next one's transition.
+        let mut spans: Vec<(f64, f64)> = placed.iter().map(|p| (p.start, p.end)).collect();
         let base: Vec<usize> = (0..shots.len()).filter(|k| !placed[*k].over).collect();
-        for ((i, p), name) in shots.iter().zip(&placed).zip(&names) {
+        for (b, &k) in base.iter().enumerate() {
+            if let Some(&next) = base.get(b + 1)
+                && placed[k].end.is_finite()
+                && placed[next].start <= placed[k].end + 1e-9
+            {
+                spans[k].1 = placed[k].end + self.turn_into(&shots[next]);
+            }
+        }
+        for (((i, p), name), span) in shots.iter().zip(&placed).zip(&names).zip(&spans) {
             let speed = num(i, "speed").unwrap_or(1.0);
             // Its clock reads `from` when it starts.
             let from = num(i, "from").unwrap_or(0.0);
@@ -600,6 +610,7 @@ impl Expander<'_> {
             let clock = Timing {
                 offset,
                 speed,
+                span: Some(*span),
                 ..Default::default()
             };
             let at = format!("{id}/{name}");
