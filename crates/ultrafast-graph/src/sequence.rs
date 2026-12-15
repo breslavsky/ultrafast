@@ -81,7 +81,8 @@ impl Document {
                 problems: Vec::new(),
                 missing: Vec::new(),
             },
-            main: self.output.clone(),
+            main: self.film_sequence(),
+            output: self.output.clone(),
             given: Vec::new(),
         };
         let mut d = self.clone();
@@ -128,6 +129,8 @@ struct Expander<'a> {
     reader: Reader<'a>,
     /// The node whose shots are the film's.
     main: NodeId,
+    /// What the film shows.
+    output: NodeId,
     /// What the component it is in is given.
     given: Vec<String>,
 }
@@ -254,7 +257,7 @@ impl Expander<'_> {
             // (What anything left reads stays, shown or not.)
             let left: Vec<&NodeId> = nodes
                 .keys()
-                .filter(|id| !taken.contains(*id) || **id == self.main)
+                .filter(|id| !taken.contains(*id) || **id == self.main || **id == self.output)
                 .collect();
             let kept = under(nodes, &left);
             nodes.retain(|id, n| n.op == "audio" || kept.contains(id));
@@ -831,6 +834,24 @@ impl Document {
 
     /// Its sequences on the film's own clock (not in a group, or in
     /// another's shot: those are on another clock).
+    /// The sequence whose shots are the film's: its output, or the one
+    /// sequence under it (with grain or captions laid over the film).
+    fn film_sequence(&self) -> NodeId {
+        if self.nodes.get(&self.output).is_some_and(|n| n.op == "sequence") {
+            return self.output.clone();
+        }
+        let shown = under(&self.nodes, &[&self.output]);
+        let outer: Vec<&NodeId> = self
+            .outer_sequences()
+            .into_iter()
+            .filter(|id| shown.contains(*id))
+            .collect();
+        match outer.as_slice() {
+            [one] => (*one).clone(),
+            _ => self.output.clone(),
+        }
+    }
+
     fn outer_sequences(&self) -> Vec<&NodeId> {
         let inner: BTreeSet<NodeId> = (self.nodes.values())
             .filter(|n| OPS.contains(&n.op.as_str()))
@@ -858,7 +879,8 @@ impl Document {
                 problems: Vec::new(),
                 missing: Vec::new(),
             },
-            main: self.output.clone(),
+            main: self.film_sequence(),
+            output: self.output.clone(),
             given: Vec::new(),
         }
     }
@@ -1351,6 +1373,15 @@ mod tests {
             &film(json!([{"source": "a"}, {"source": "b", "start": 1, "transition": "cover"}])),
             "film#1: `cover` needs `with`",
         );
+        // A film with grain over its sequence has its shots.
+        let mut graded = film(json!([{"id": "open", "source": "a"}, {"id": "mid", "source": "b", "start": 1}]));
+        graded.nodes.insert(
+            "grain".into(),
+            serde_json::from_value(json!({"op": "grain", "inputs": {"source": "film"}})).unwrap(),
+        );
+        graded.output = "grain".into();
+        let names: Vec<String> = graded.shots().into_iter().map(|s| s.id).collect();
+        assert_eq!(names, ["open", "mid"]);
         // A film without sequences is left alone.
         let d = doc(json!({"film": {"op": "solid"}}));
         assert!(!d.uses_shots() && d.shots().is_empty());

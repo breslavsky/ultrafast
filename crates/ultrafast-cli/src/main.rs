@@ -1743,7 +1743,7 @@ fn named_shot(flag: &dyn Fn(&str) -> Option<String>, path: &Path, doc: &Document
     let shots = doc.shots();
     let Some(s) = shots.iter().find(|s| s.id == name) else {
         match shots.is_empty() {
-            true => bail!("--shot {name}: the document's output is not a `sequence`"),
+            true => bail!("--shot {name}: the film has no `sequence`: its output, or the one sequence under it"),
             false => bail!(
                 "no shot `{name}` (the shots: {})",
                 shots.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", ")
