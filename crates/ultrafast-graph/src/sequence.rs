@@ -439,6 +439,17 @@ impl Expander<'_> {
         (t * self.fps).round() / self.fps
     }
 
+    /// How long a shot's transition into it lasts: none for a cut.
+    fn turn_into(&self, shot: &Item) -> f64 {
+        let kind = text(shot, "transition").unwrap_or("cut");
+        let long = num(shot, "transition_time").unwrap_or(0.5).max(0.0);
+        if kind == "cut" || kind == "cover" {
+            0.0
+        } else {
+            self.on_frame(long)
+        }
+    }
+
     /// Where each shot is, on the sequence's clock.
     fn place(&mut self, id: &str, items: &[Item], prefix: &str) -> Vec<Placed> {
         let frame = 1.0 / self.fps;
@@ -459,10 +470,11 @@ impl Expander<'_> {
                     0.0
                 }
             };
-            let start = self.on_frame(start);
+            // (At the times written, as every other window of the film is:
+            // a frame shows the shot that is on at its time.)
             let end = match (num(i, "end"), num(i, "duration")) {
-                (Some(e), _) => self.on_frame(e),
-                (None, Some(d)) => self.on_frame(start + d),
+                (Some(e), _) => e,
+                (None, Some(d)) => start + d,
                 (None, None) => f64::INFINITY,
             };
             let end = if end.is_finite() { end.max(start + frame) } else { end };
@@ -556,7 +568,8 @@ impl Expander<'_> {
         let placed = self.place(id, &shots, prefix);
         let film = prefix.is_empty() && depth == 0 && *id == self.main;
         if film {
-            let frame = |t: f64| (t.min(self.duration) * self.fps).round().max(0.0) as u64;
+            // (The first frame at or after each time.)
+            let frame = |t: f64| ((t.min(self.duration) - EARLY) * self.fps).ceil().max(0.0) as u64;
             self.shots = names
                 .iter()
                 .zip(&placed)
@@ -578,6 +591,7 @@ impl Expander<'_> {
                 }
             }
         }
+        let base: Vec<usize> = (0..shots.len()).filter(|k| !placed[*k].over).collect();
         for ((i, p), name) in shots.iter().zip(&placed).zip(&names) {
             let speed = num(i, "speed").unwrap_or(1.0);
             // Its clock reads `from` when it starts.
@@ -595,20 +609,11 @@ impl Expander<'_> {
         // Shots, one after another; then what is laid over them.
         let mut top = empty_of(id);
         nodes.insert(top.clone(), clear());
-        let base: Vec<usize> = (0..shots.len()).filter(|k| !placed[*k].over).collect();
         let mut covers: Vec<(usize, f64)> = Vec::new();
         for (b, k) in base.iter().copied().enumerate() {
             let (i, p) = (&shots[k], &placed[k]);
             let it = format!("{id}/{}", names[k]);
-            let into = |j: usize| -> f64 {
-                let kind = text(&shots[j], "transition").unwrap_or("cut");
-                let long = num(&shots[j], "transition_time").unwrap_or(0.5).max(0.0);
-                if kind == "cut" || kind == "cover" {
-                    0.0
-                } else {
-                    self.on_frame(long)
-                }
-            };
+            let into = |j: usize| self.turn_into(&shots[j]);
             // It stays under the next one's transition.
             let end = match base.get(b + 1) {
                 Some(next) if p.end.is_finite() && placed[*next].start <= p.end + 1e-9 => p.end + into(*next),
@@ -662,10 +667,7 @@ impl Expander<'_> {
                 continue;
             };
             // It is halfway through at the cut, on a clock of its own.
-            let (start, end) = (
-                self.on_frame(placed[k].start - long / 2.0),
-                self.on_frame(placed[k].start + long / 2.0),
-            );
+            let (start, end) = (placed[k].start - long / 2.0, placed[k].start + long / 2.0);
             let clock = Timing {
                 offset: start,
                 ..Default::default()
@@ -734,8 +736,8 @@ impl Document {
                     spans[k].1 = placed[k].end + x.on_frame(long(next));
                 }
                 if kind(k) == "cover" {
-                    spans[k].0 = spans[k].0.min(x.on_frame(placed[k].start - long(k) / 2.0));
-                    spans[k].1 = spans[k].1.max(x.on_frame(placed[k].start + long(k) / 2.0));
+                    spans[k].0 = spans[k].0.min(placed[k].start - long(k) / 2.0);
+                    spans[k].1 = spans[k].1.max(placed[k].start + long(k) / 2.0);
                 }
             }
             let shows = |(a, b): (f64, f64)| a < t + ahead && b > t;
@@ -1015,14 +1017,15 @@ mod tests {
     }
 
     #[test]
-    fn shots_follow_one_another_on_whole_frames() {
-        // 1.01 s is not on a frame: the cut is at frame 30.
+    fn shots_follow_one_another_at_the_times_written() {
+        // 1.01 s is not on a frame: frame 30 (1.0 s) is before it, so the
+        // cut is at frame 31, as anything else timed at 1.01 s changes.
         let d = film(
             json!([{"id": "open", "source": "a"}, {"id": "mid", "source": "b", "start": 1.01},
             {"id": "end", "source": "c", "start": 2}]),
         );
         assert_eq!(problems(&d), Vec::<String>::new());
-        let seen: Vec<String> = [0, 29, 30, 59, 60, 299].iter().map(|f| on_top(&d, *f)).collect();
+        let seen: Vec<String> = [0, 30, 31, 59, 60, 299].iter().map(|f| on_top(&d, *f)).collect();
         assert_eq!(
             seen,
             [
@@ -1035,7 +1038,7 @@ mod tests {
             ]
         );
         let shots: Vec<(String, u64, u64)> = d.shots().into_iter().map(|s| (s.id, s.first, s.end)).collect();
-        let want = [("open", 0, 30), ("mid", 30, 60), ("end", 60, 300)];
+        let want = [("open", 0, 31), ("mid", 31, 60), ("end", 60, 300)];
         assert_eq!(shots, want.map(|(i, a, b)| (i.to_string(), a, b)));
     }
 

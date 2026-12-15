@@ -45,11 +45,12 @@ fn shots(items: Value) -> Value {
 #[test]
 fn cuts_are_clean_under_motion_blur() {
     let mut r = renderer();
+    // (1.01 s is not on a frame: the cut is at the first frame after it.)
     let d = doc(
         shots(json!([{"id": "a", "source": "red"}, {"id": "b", "source": "scene", "start": 1.01}])),
         true,
     );
-    let (last, first) = (draw(&mut r, &d, 29), draw(&mut r, &d, 30));
+    let (last, first) = (draw(&mut r, &d, 30), draw(&mut r, &d, 31));
     assert!(last.chunks(4).all(|p| p == [255, 0, 0, 255]));
     // No red is left in the new shot's first frame.
     assert!(first.chunks(4).all(|p| p[0] == 0 && p[3] == 255));
