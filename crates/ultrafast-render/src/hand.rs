@@ -14,7 +14,7 @@
 
 use crate::effects::clock;
 use crate::expand::Expansion;
-use crate::looks::{Nodes, Value, worked_all};
+use crate::looks::{Nodes, Value, worked, worked_all};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use ultrafast_graph::{Document, Item, Node, NodeId, Param};
@@ -81,6 +81,8 @@ const THUMB_BONES: [f64; 3] = [42.0, 31.0, 26.0];
 const THUMB_W: [f64; 3] = [28.0, 22.5, 21.0];
 /// How far the forearm runs back from the wrist, mm.
 const FOREARM: f64 = 230.0;
+/// The longest forearm a sleeve follows the keys of, mm.
+const SLEEVE_ARM: f64 = 1000.0;
 /// How long a finger takes to go down to the bottom of a key, and back up.
 const DOWN: f64 = 0.11;
 const UP: f64 = 0.1;
@@ -958,8 +960,9 @@ struct Own {
 
 struct Hand {
     mirror: f64,
-    size: f64,
-    arm: f64,
+    /// px a mm, and mm of forearm: keyed, as the angles are.
+    size: Value,
+    arm: Value,
     position: Option<Value>,
     point: Point,
     yaw: Value,
@@ -1107,8 +1110,8 @@ impl Hand {
         }
         let mut hand = Hand {
             mirror,
-            size: number(p, "size").unwrap_or(2.0).max(1e-3),
-            arm: number(p, "arm").unwrap_or(FOREARM).max(0.0),
+            size: Value::of(n, "size", &[2.0]),
+            arm: Value::of(n, "arm", &[FOREARM]),
             position: p.get("position").map(|v| Value::of_param(Some(v.clone()), &[0.0, 0.0])),
             point,
             yaw: Value::of(n, "yaw", &[0.0]),
@@ -1212,7 +1215,7 @@ impl Hand {
         }
         hand.poses.sort_by(|a, b| a.at.total_cmp(&b.at));
         hand.touches.sort_by(|a, b| a.at.total_cmp(&b.at));
-        let values = [&hand.yaw, &hand.pitch, &hand.roll];
+        let values = [&hand.yaw, &hand.pitch, &hand.roll, &hand.size, &hand.arm];
         hand.moves = !n.items.is_empty()
             || values.iter().any(|v| v.animated())
             || hand.position.as_ref().is_some_and(Value::animated)
@@ -1267,9 +1270,19 @@ impl Hand {
         turned(self.yaw.num(t), self.pitch.num(t), self.roll.num(t))
     }
 
-    /// A point of the posed hand from its wrist, screen px.
-    fn point_at(&self, p: &Pose, r: &[V3; 3], point: Point) -> [f64; 2] {
-        let s = seen(p, self.arm, self.mirror, r);
+    /// px a mm at `t`.
+    fn size(&self, t: f64) -> f64 {
+        self.size.num(t).max(1e-3)
+    }
+
+    /// mm of forearm at `t`.
+    fn arm(&self, t: f64) -> f64 {
+        self.arm.num(t).max(0.0)
+    }
+
+    /// A point of the posed hand at `t` from its wrist, screen px.
+    fn point_at(&self, t: f64, p: &Pose, r: &[V3; 3], point: Point) -> [f64; 2] {
+        let s = seen(p, self.arm(t), self.mirror, r);
         let v = match point {
             Point::Wrist => [0.0, 0.0],
             Point::Palm => {
@@ -1282,7 +1295,8 @@ impl Hand {
             }
             Point::Tip(f) => [s.fingers[f][3][0], s.fingers[f][3][1]],
         };
-        [v[0] * self.size, v[1] * self.size]
+        let size = self.size(t);
+        [v[0] * size, v[1] * size]
     }
 
     /// Where its wrist is at `t`, by `position` alone.
@@ -1294,7 +1308,7 @@ impl Hand {
         if self.point == Point::Wrist {
             return at;
         }
-        let off = self.point_at(&self.posed(t), &self.turn(t), self.point);
+        let off = self.point_at(t, &self.posed(t), &self.turn(t), self.point);
         [at[0] - off[0], at[1] - off[1]]
     }
 
@@ -1303,7 +1317,7 @@ impl Hand {
         self.touches
             .iter()
             .map(|k| {
-                let tip = self.point_at(&self.tapped(k.at), &self.turn(k.at), Point::Tip(k.finger));
+                let tip = self.point_at(k.at, &self.tapped(k.at), &self.turn(k.at), Point::Tip(k.finger));
                 let w = self.placed(k.at);
                 [k.to[0] - tip[0] - w[0], k.to[1] - tip[1] - w[1]]
             })
@@ -1363,7 +1377,8 @@ impl Hand {
                 continue;
             }
             let to = k.to.at(t);
-            let target = [(to[0] - wrist[0]) / self.size, (to[1] - wrist[1]) / self.size];
+            let size = self.size(t);
+            let target = [(to[0] - wrist[0]) / size, (to[1] - wrist[1]) / size];
             let solved = self.solve(&p, r, k, target);
             p = p.mix(&solved, w);
         }
@@ -1449,7 +1464,7 @@ impl Hand {
         let r = self.turn(t);
         let wrist = self.wrist_at(t, offsets);
         let p = self.reached(t, self.tapped(t), wrist, &r);
-        (seen(&p, self.arm, self.mirror, &r), wrist)
+        (seen(&p, self.arm(t), self.mirror, &r), wrist)
     }
 
     /// Everything its nodes read at `t`, in the order [`Hand::nodes`] lays
@@ -1459,7 +1474,7 @@ impl Hand {
         let near: Vec<(Seen, [f64; 2])> = (-7..=7).map(|k| self.at(t + f64::from(k) * STEP, offsets)).collect();
         let (s, wrist) = &near[7];
         let (s, wrist) = (s, *wrist);
-        let sz = self.size;
+        let sz = self.size(t);
         let px = |v: &[f64]| [wrist[0] + v[0] * sz, wrist[1] + v[1] * sz];
         let mut out = Vec::with_capacity(OUT);
         for c in &s.caps {
@@ -1510,8 +1525,8 @@ impl Hand {
             Point::Grip => self.posed(t),
             _ => self.reached(t, self.tapped(t), wrist, &r),
         };
-        let off = self.point_at(&p, &r, point);
-        let s = seen(&p, self.arm, self.mirror, &r);
+        let off = self.point_at(t, &p, &r, point);
+        let s = seen(&p, self.arm(t), self.mirror, &r);
         let (a, b) = match point {
             Point::Wrist | Point::Palm => {
                 let c = s.caps[piece("meta_middle")];
@@ -1530,7 +1545,7 @@ impl Hand {
         lens.extend([SEAM_POINTS * 2, 1, 1, 1].repeat(4));
         lens.extend([4, 1].repeat(5));
         lens.extend([2, 1, 2]);
-        let (moves, size, drawn) = (self.moves, self.size, self.drawn);
+        let (moves, drawn) = (self.moves, self.drawn);
         let hand = std::sync::Arc::new(self);
         let params = {
             let hand = hand.clone();
@@ -1558,15 +1573,35 @@ impl Hand {
             clocked(x)
         };
         let limb = Param::Text(format!("{id}/skin"));
-        let caps = bones(&Pose::named("rest").map(|p| p.0).unwrap_or(hand.base), hand.arm).caps;
+        let caps = bones(&Pose::named("rest").map(|p| p.0).unwrap_or(hand.base), FOREARM).caps;
+        let nail_w = [THUMB_W[2], WIDTH[0][2], WIDTH[1][2], WIDTH[2][2], WIDTH[3][2]];
+        // The widths of its lines (mm): the pieces', the seams', the nails'.
+        // As wide as the hand is large, when its size is keyed too.
+        let widths: Vec<f64> = (caps.iter().map(|c| c.w))
+            .chain([1.5; 4])
+            .chain(nail_w.iter().map(|w| w * 0.56))
+            .collect();
+        let strokes = if hand.size.animated() {
+            let hand = hand.clone();
+            let lens = vec![1; widths.len()];
+            worked_all(&[], true, &lens, move |t| {
+                let size = hand.size(t);
+                widths.iter().map(|w| w * size).collect()
+            })
+        } else {
+            let size = hand.size(0.0);
+            widths.iter().map(|w| Param::Number(w * size)).collect()
+        };
+        let mut strokes = strokes.into_iter();
+        let mut stroke = || strokes.next().unwrap_or(Param::Number(0.0));
         for (k, name) in PIECES.iter().enumerate() {
-            let points = next();
+            let (points, stroke) = (next(), stroke());
             if !drawn[k] {
                 continue;
             }
             let mut extra = vec![
                 ("color", hand.skin.clone()),
-                ("stroke", Param::Number(caps[k].w * size)),
+                ("stroke", stroke),
                 ("cap", Param::Text("round".into())),
                 ("join", Param::Text("round".into())),
                 ("limb", limb.clone()),
@@ -1581,7 +1616,7 @@ impl Hand {
             layers.push(key);
         }
         for (fa, fb) in SEAMS {
-            let (points, s0, s1, op) = (next(), next(), next(), next());
+            let (points, s0, s1, op, stroke) = (next(), next(), next(), next(), stroke());
             let fname = |f: usize| if f == 4 { "thumb" } else { FINGERS[f] };
             if !drawn[bone(fa, 2)] || !drawn[bone(fb, 2)] {
                 continue;
@@ -1589,7 +1624,7 @@ impl Hand {
             let key = format!("{id}/seam_{}_{}", fname(fa), fname(fb));
             let extra = vec![
                 ("color", hand.line.clone()),
-                ("stroke", Param::Number(1.5 * size)),
+                ("stroke", stroke),
                 ("cap", Param::Text("round".into())),
                 ("join", Param::Text("round".into())),
                 ("toon", Param::Bool(false)),
@@ -1600,9 +1635,8 @@ impl Hand {
             out.insert(key.clone(), path("polyline", points, extra));
             layers.push(key);
         }
-        let nail_w = [THUMB_W[2], WIDTH[0][2], WIDTH[1][2], WIDTH[2][2], WIDTH[3][2]];
-        for (k, w) in nail_w.iter().enumerate() {
-            let (points, op) = (next(), next());
+        for k in 0..nail_w.len() {
+            let (points, op, stroke) = (next(), next(), stroke());
             let f = if k == 0 { 4 } else { k - 1 };
             if !drawn[bone(f, 2)] {
                 continue;
@@ -1610,7 +1644,7 @@ impl Hand {
             let key = format!("{id}/nail_{}", if f == 4 { "thumb" } else { FINGERS[f] });
             let extra = vec![
                 ("color", hand.nail.clone()),
-                ("stroke", Param::Number(w * 0.56 * size)),
+                ("stroke", stroke),
                 ("cap", Param::Text("round".into())),
                 ("toon", Param::Bool(false)),
                 ("opacity", op),
@@ -1627,19 +1661,38 @@ impl Hand {
             let key = format!("{id}/sleeve_cloth");
             let x0 = -14.0;
             // On past the elbow and out of the frame, as an arm goes.
-            let elbow = -hand.arm.max(40.0);
-            let l = elbow - 600.0;
-            let d = format!(
-                "M{x0} -31C{a:.1} -33 {b:.1} -44 {elbow:.1} -46L{l:.1} -50L{l:.1} 50L{elbow:.1} 46C{b:.1} 44 {a:.1} 33 {x0} 31Z",
-                a = x0 + (elbow - x0) * 0.4,
-                b = x0 + (elbow - x0) * 0.7,
-            );
+            let cloth_d = |arm: f64| {
+                let elbow = -arm.max(40.0);
+                let l = elbow - 600.0;
+                format!(
+                    "M{x0} -31C{a:.1} -33 {b:.1} -44 {elbow:.1} -46L{l:.1} -50L{l:.1} 50L{elbow:.1} 46C{b:.1} 44 {a:.1} 33 {x0} 31Z",
+                    a = x0 + (elbow - x0) * 0.4,
+                    b = x0 + (elbow - x0) * 0.7,
+                )
+            };
             let mut cloth = Node {
                 op: "path".into(),
                 ..Default::default()
             };
+            if hand.arm.animated() {
+                // Its elbow goes where the keys put the forearm's: the two
+                // sleeves are drawn alike, so the morph between the shortest
+                // and the longest moves it along the arm.
+                let hand = hand.clone();
+                let [morph] = worked(&[], true, [1], move |t| {
+                    vec![(hand.arm(t).max(40.0) - 40.0) / (SLEEVE_ARM - 40.0)]
+                });
+                cloth.params.extend([
+                    ("d".to_string(), Param::Text(cloth_d(40.0))),
+                    ("to".to_string(), Param::Text(cloth_d(SLEEVE_ARM))),
+                    ("morph".to_string(), morph),
+                ]);
+            } else {
+                cloth
+                    .params
+                    .insert("d".to_string(), Param::Text(cloth_d(hand.arm(0.0))));
+            }
             cloth.params.extend([
-                ("d".to_string(), Param::Text(d)),
                 ("color".to_string(), color.clone()),
                 ("texture".to_string(), Param::Text("weave".into())),
                 ("texture_amount".to_string(), Param::Number(0.22)),
@@ -1844,7 +1897,7 @@ mod tests {
     fn tip_px(h: &Hand, t: f64, finger: usize) -> [f64; 2] {
         let (s, wrist) = h.at(t, &h.touch_offsets());
         let v = s.fingers[finger][3];
-        [wrist[0] + v[0] * h.size, wrist[1] + v[1] * h.size]
+        [wrist[0] + v[0] * h.size(t), wrist[1] + v[1] * h.size(t)]
     }
 
     #[test]
@@ -1985,6 +2038,41 @@ mod tests {
         assert!(!d.nodes.contains_key("h/thumb_2") && d.nodes.contains_key("h/thumb_0"));
         assert_eq!(d.nodes["h/index_2"].params["limb"], Param::Text("h/skin".into()));
         assert!(d.nodes.contains_key("h/sleeve_cuff"));
+    }
+
+    #[test]
+    fn its_size_and_forearm_follow_their_keys() {
+        let doc = |size: serde_json::Value, arm: serde_json::Value| -> Document {
+            serde_json::from_value(serde_json::json!({"version": 1,
+                "format": {"width": 400, "height": 400, "fps": 30, "duration": 1},
+                "nodes": {"h": {"op": "hand", "params": {"position": [200, 200], "pose": "flat", "size": size,
+                                                         "arm": arm, "sleeve": "#445566"}}},
+                "output": "h"}))
+            .unwrap()
+        };
+        let (d, problems) = expand(&doc(
+            serde_json::json!({"keys": [[0, 1], [1, 2]]}),
+            serde_json::json!({"keys": [[0, 100], [1, 300]]}),
+        ));
+        assert!(problems.is_empty(), "{problems:?}");
+        let at = |node: &str, param: &str, t: f64| d.nodes[node].params[param].eval(t).unwrap();
+        let long = |v: Vec<f64>| (v[2] - v[0]).hypot(v[3] - v[1]);
+        let tip = |t: f64| {
+            let v = at("h/middle_2", "points", t);
+            (v[2] - 200.0).hypot(v[3] - 200.0)
+        };
+        assert!((tip(1.0) / tip(0.0) - 2.0).abs() < 1e-9);
+        assert!((at("h/middle_2", "stroke", 0.5)[0] - WIDTH[1][2] * 1.5).abs() < 1e-9);
+        assert!((at("h/nail_index", "stroke", 1.0)[0] - WIDTH[0][2] * 0.56 * 2.0).abs() < 1e-9);
+        // The forearm: 300 mm at 2 px a mm, from 100 at 1.
+        assert!((long(at("h/arm_a", "points", 1.0)) / long(at("h/arm_a", "points", 0.0)) - 6.0).abs() < 1e-9);
+        // Its sleeve's elbow goes with it.
+        assert!((at("h/sleeve_cloth", "morph", 0.0)[0] - 60.0 / (SLEEVE_ARM - 40.0)).abs() < 1e-9);
+        assert!((at("h/sleeve_cloth", "morph", 1.0)[0] - 260.0 / (SLEEVE_ARM - 40.0)).abs() < 1e-9);
+        // Unkeyed, they are numbers, as they were.
+        let (d, _) = expand(&doc(serde_json::json!(1.5), serde_json::json!(200)));
+        assert_eq!(d.nodes["h/middle_2"].params["stroke"], Param::Number(WIDTH[1][2] * 1.5));
+        assert!(!d.nodes["h/sleeve_cloth"].params.contains_key("morph"));
     }
 
     /// The hands the films were first drawn with (a script of their own)
