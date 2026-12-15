@@ -93,11 +93,15 @@ fn the_heaviest_frame_is_found_and_named() {
 fn what_the_heaviest_frame_begins_with_is_named() {
     // The first frame of the rocks begins holding the hills of the frame
     // before it, and lets go of them only once it is under way: the hills
-    // are part of its peak, and named with it.
+    // are part of its peak, and named with it. (Looked for around the burst:
+    // its layers are a texture each, and over all twenty seconds frames that
+    // hold the `over`s' slots come out as heavy in the first samples.)
     let mut r = Renderer::new(Device::new().unwrap()).unwrap();
     let opts = Options {
         samples: 16,
         memory: true,
+        from: Some(12.0),
+        to: Some(15.0),
         ..Default::default()
     };
     let m = estimate(&mut r, &burst(12, 12), &opts).unwrap().memory.unwrap();

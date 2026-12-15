@@ -3731,7 +3731,11 @@ impl Renderer {
             let s = g.output;
             // (Drawn elsewhere than the frame: into a texture of its own.)
             let apart = g.coarse.is_none() && gi != last && self.needs.region(gi).is_some();
-            if s >= slots.len() || apart {
+            // Vector layers, blurs and particles always draw into textures
+            // of their own size: a still one's slot of its own (two for a
+            // soft-edged path) held a frame's texels that nothing wrote.
+            let own = gi != last && matches!(g.kind, GroupKind::Raster | GroupKind::Blur | GroupKind::Particles);
+            if s >= slots.len() || apart || own {
                 continue;
             }
             slot_used[s] = self.frame_no;

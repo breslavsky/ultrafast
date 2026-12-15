@@ -474,3 +474,38 @@ fn a_frame_larger_than_what_others_hold_does_not_wait() {
     assert!(shortage.memory.used > base + others, "{shortage:?}");
     assert!(t0.elapsed() < wait / 3, "{:?}", t0.elapsed());
 }
+
+/// Soft-edged paths that hold still keep only textures the size of what they
+/// cover: a still layer kept a slot of its own, the size of the frame, which
+/// vector layers and blurs never draw into (two for each soft path, seen or
+/// not: a third of a GiB for three at 4K).
+#[test]
+fn still_soft_paths_hold_only_what_they_cover() {
+    let frame = W as u64 * H as u64 * 8;
+    let held = |n: usize| {
+        let mut nodes = json!({"bg": {"op": "gradient", "params": {}}});
+        let mut layers = vec![json!("bg")];
+        for i in 0..n {
+            // (Some of them off the frame.)
+            let (x, y) = (-40.0 + 53.0 * i as f64, 20.0 + 23.0 * (i % 5) as f64);
+            nodes[format!("c{i}")] = json!({"op": "path", "params": {"kind": "circle", "center": [0, 0],
+                "radius": 12, "color": "#d04050", "position": [x, y], "anchor": [0, 0], "feather": 4}});
+            layers.push(json!(format!("c{i}")));
+        }
+        nodes["out"] = json!({"op": "over", "inputs": layers});
+        let d = doc(nodes, "out", false);
+        let mut r = Renderer::new(Device::new().unwrap()).unwrap();
+        for t in [1.0, 1.1] {
+            r.render_rgba8(&d, t).unwrap();
+        }
+        r.memory_by_layer().iter().map(|(_, b)| b).sum::<u64>()
+    };
+    let (one, many) = (held(1), held(12));
+    // (Each a small texture or two; the frame's layers, an `over` of 13 in
+    // two kernels, a slot more.)
+    let each = many.saturating_sub(one) / 11;
+    assert!(
+        each < frame / 4,
+        "{one} and {many} bytes, {each} a path: a frame is {frame}"
+    );
+}
