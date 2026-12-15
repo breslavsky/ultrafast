@@ -587,11 +587,12 @@ struct MbFrame {
 
 /// One sampled group's average across a frame's samples.
 struct MbAccum {
-    /// Running sum (newest, spare) of frame-sized outputs, or of outputs
-    /// drawn elsewhere than the frame.
+    /// Running sum (newest, spare) of large outputs: over the frame and
+    /// wherever else they are read, or where they are drawn elsewhere than
+    /// the frame.
     sum: Option<(Texture, Texture)>,
-    /// Where the sum sits (frame px).
-    origin: [f32; 2],
+    /// The texels of the view's grid the sum covers.
+    cover: [i64; 4],
     /// Copies of bounds-sized outputs, summed over their union at the end.
     stash: Vec<Placed>,
     /// Union of the samples' content bounds.
@@ -604,7 +605,7 @@ impl Default for MbAccum {
             sum: None,
             stash: Vec::new(),
             bounds: ops::EMPTY,
-            origin: [0.0, 0.0],
+            cover: [0; 4],
         }
     }
 }
@@ -3073,46 +3074,114 @@ impl Renderer {
             cpu_readable: false,
         };
         // Large outputs (a frame-sized slot, particles all over) go into a
-        // frame-sized running sum; small ones (a word) are copied and summed
-        // over their union at the end.
+        // running sum over the frame and wherever else they are read; small
+        // ones (a word) are copied and summed over their union at the end.
         let d = out.tex.desc();
         let large = out.scale == self.view.px
             && d.width as u64 * d.height as u64 * 4 >= frame.width as u64 * frame.height as u64;
         // Drawn elsewhere than the frame (each sample in the same place): a
         // sum on its own grid.
         let apart = self.needs.region(gi).is_some() && (d.width, d.height) != (frame.width, frame.height);
-        if acc.sum.is_some() && acc.stash.is_empty() && (apart || acc.origin != [0.0, 0.0]) || (apart && large) {
+        if acc.sum.is_some() || (large && acc.stash.is_empty()) {
+            // The texels (of the view's grid) the sample covers, and those
+            // of them anything reads: a part drawn around (0, 0) for a blur
+            // that a camera moves into place is read there, not in the
+            // frame (a sum of the frame alone kept its lower right quarter).
+            let px = self.view.px as f64;
+            let (x, y) = (
+                (out.origin[0] as f64 / px).round() as i64,
+                (out.origin[1] as f64 / px).round() as i64,
+            );
+            let mine = [x, y, x + d.width as i64, y + d.height as i64];
+            let in_frame = [0, 0, frame.width as i64, frame.height as i64];
+            let want = match (apart, self.needs.get(gi).copied().flatten()) {
+                (true, _) => mine,
+                (false, Some(r)) => {
+                    let read = [
+                        (r[0] / px).floor() as i64,
+                        (r[1] / px).floor() as i64,
+                        (r[2] / px).ceil() as i64,
+                        (r[3] / px).ceil() as i64,
+                    ];
+                    meet(mine, read)
+                }
+                (false, None) => meet(mine, in_frame),
+            };
             let first = acc.sum.is_none();
-            let (sum, spare) = match acc.sum.take() {
-                Some(pair) => pair,
-                None => {
-                    let d = TextureDesc {
-                        format: PixelFormat::Rgba32Float,
-                        ..d
-                    };
-                    (self.pool.lease(&self.device, d)?, self.pool.lease(&self.device, d)?)
+            let cover = match (&acc.sum, apart) {
+                (Some(_), _) => acc.cover,
+                (None, true) => mine,
+                (None, false) => in_frame,
+            };
+            // (No wider than a raster: a sum is a texture too.)
+            let most = MAX_RASTER;
+            let want = [
+                want[0].max(cover[2] - most),
+                want[1].max(cover[3] - most),
+                want[2].min(cover[0] + most),
+                want[3].min(cover[1] + most),
+            ];
+            let wider = want[0] < want[2] && want[1] < want[3] && meet(cover, want) != want;
+            let cover = match wider {
+                false => cover,
+                true => {
+                    let u = [
+                        cover[0].min(want[0]),
+                        cover[1].min(want[1]),
+                        cover[2].max(want[2]),
+                        cover[3].max(want[3]),
+                    ];
+                    let bucket = |v: i64| (v.max(1) as u32).div_ceil(RASTER_BUCKET) as i64 * RASTER_BUCKET as i64;
+                    [u[0], u[1], u[0] + bucket(u[2] - u[0]), u[1] + bucket(u[3] - u[1])]
                 }
             };
-            if first {
-                acc.origin = out.origin;
-            }
-            let mut p = whole(&sum, t).to_vec();
-            let off = |k: usize| ((out.origin[k] - acc.origin[k]) / self.view.px).round();
-            p.extend([off(0), off(1), 1.0 / n as f32, first as u8 as f32]);
-            list.dispatch(&self.kernels.utility("k_accumulate"), &spare, &[&out.tex, &sum], &p);
-            acc.sum = Some((spare, sum));
-        } else if acc.sum.is_some() || (large && acc.stash.is_empty()) {
-            let first = acc.sum.is_none();
+            let desc = TextureDesc {
+                width: (cover[2] - cover[0]) as u32,
+                height: (cover[3] - cover[1]) as u32,
+                format: PixelFormat::Rgba32Float,
+                cpu_readable: false,
+            };
+            let k = self.kernels.utility("k_accumulate");
             let (sum, spare) = match acc.sum.take() {
-                Some(pair) => pair,
+                Some(pair) if !wider => pair,
+                Some((sum, spare)) => {
+                    // The sum so far, moved onto the wider grid.
+                    let (a, b) = (
+                        self.pool.lease(&self.device, desc)?,
+                        self.pool.lease(&self.device, desc)?,
+                    );
+                    let mut p = whole(&a, t).to_vec();
+                    p.extend([
+                        (acc.cover[0] - cover[0]) as f32,
+                        (acc.cover[1] - cover[1]) as f32,
+                        1.0,
+                        1.0,
+                    ]);
+                    list.dispatch(&k, &a, &[&sum, &spare], &p);
+                    self.pool.give_back(sum);
+                    self.pool.give_back(spare);
+                    (a, b)
+                }
                 None => (
-                    self.pool.lease(&self.device, frame)?,
-                    self.pool.lease(&self.device, frame)?,
+                    self.pool.lease(&self.device, desc)?,
+                    self.pool.lease(&self.device, desc)?,
                 ),
             };
-            let mut p = header(doc, t, self.view).to_vec();
-            p.extend([out.origin[0], out.origin[1], 1.0 / n as f32, first as u8 as f32]);
-            list.dispatch(&self.kernels.utility("k_accumulate"), &spare, &[&out.tex, &sum], &p);
+            acc.cover = cover;
+            let mut p = match cover == in_frame {
+                true => {
+                    let mut p = header(doc, t, self.view).to_vec();
+                    p.extend(out.origin);
+                    p
+                }
+                false => {
+                    let mut p = whole(&sum, t).to_vec();
+                    p.extend([(x - cover[0]) as f32, (y - cover[1]) as f32]);
+                    p
+                }
+            };
+            p.extend([1.0 / n as f32, first as u8 as f32]);
+            list.dispatch(&k, &spare, &[&out.tex, &sum], &p);
             acc.sum = Some((spare, sum));
         } else {
             let tex = self.pool.lease(&self.device, d)?;
@@ -3149,10 +3218,11 @@ impl Renderer {
             for s in acc.stash {
                 self.pool.give_back(s.tex);
             }
+            let px = self.view.px;
             Placed {
                 tex: sum,
-                origin: acc.origin,
-                scale: self.view.px,
+                origin: [acc.cover[0] as f32 * px, acc.cover[1] as f32 * px],
+                scale: px,
             }
         } else if !acc.stash.is_empty() {
             let mut u = ops::EMPTY;
@@ -5389,6 +5459,11 @@ fn extent(p: &Placed) -> ops::Rect {
 }
 
 fn intersect(a: ops::Rect, b: ops::Rect) -> ops::Rect {
+    [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+}
+
+/// The texels two rects of texels share.
+fn meet(a: [i64; 4], b: [i64; 4]) -> [i64; 4] {
     [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
 }
 

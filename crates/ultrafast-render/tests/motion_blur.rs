@@ -536,3 +536,55 @@ fn a_frame_is_the_same_whatever_was_drawn_before_it() {
         }
     }
 }
+
+/// A soft-edged shape drawn around (0, 0) and moved into place by a
+/// transform (a part's own shape under a blur too wide to push the move
+/// through), changing shape as it goes: its average over the samples keeps
+/// all of it, not only what lay inside the frame before the move (its lower
+/// right quarter).
+#[test]
+fn a_changing_shape_moved_into_place_keeps_all_of_it() {
+    let ellipse = |rx: f64, ry: f64| {
+        let mut d = String::new();
+        for k in 0..48 {
+            let a = k as f64 / 48.0 * std::f64::consts::TAU;
+            d += &format!(
+                "{}{:.2} {:.2} ",
+                if k == 0 { "M" } else { "L" },
+                rx * a.cos(),
+                ry * a.sin()
+            );
+        }
+        d + "Z"
+    };
+    let d = Document::from_json(
+        &json!({"version": 1, "output": "out",
+            "format": {"width": 160, "height": 240, "fps": 30, "duration": 1,
+                "motion_blur": {"samples": 2, "max_samples": 8, "shutter": 0.5}},
+            "nodes": {
+                "bg": {"op": "solid", "params": {"color": "#d97182"}},
+                "shape": {"op": "path", "params": {"d": ellipse(12.0, 9.0), "to": ellipse(220.0, 190.0),
+                    "morph": {"keys": [{"t": 0, "v": 0.1, "ease": "linear"}, {"t": 1, "v": 0.9}]},
+                    "color": "#eef6ff", "feather": 4}},
+                "placed": {"op": "transform", "params": {"anchor": [0, 0], "position": [80, 120]},
+                    "inputs": {"source": "shape"}},
+                "out": {"op": "over", "inputs": {"fg": "placed", "bg": "bg"}}}})
+        .to_string(),
+    )
+    .unwrap();
+    let mut fast = Renderer::new(Device::new().unwrap()).unwrap();
+    let mut full = Renderer::new(Device::new().unwrap()).unwrap();
+    full.set_full_motion_blur(true);
+    for t in [0.3, 0.5] {
+        let (a, ra) = fast.render_rgba8(&d, t).unwrap();
+        let (b, _) = full.render_rgba8(&d, t).unwrap();
+        assert!(ra.mb_samples > 1, "t={t}: not sampled");
+        let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+        assert!(worst <= 2, "t={t}: differs by {worst}");
+        // Pale on every side of its middle.
+        for (x, y) in [(40, 80), (120, 80), (40, 160), (120, 160)] {
+            let g = a[(y * 160 + x) * 4 + 1];
+            assert!(g > 200, "t={t}: ({x}, {y}) is {g}");
+        }
+    }
+}
