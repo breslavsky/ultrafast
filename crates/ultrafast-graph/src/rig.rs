@@ -1855,6 +1855,9 @@ impl Rig {
                 use std::f64::consts::{FRAC_PI_2, PI, TAU};
                 let (u, l) = (sub(knee, bone.pivot), sub(point, knee));
                 let (way, top, bottom) = two_bones(at, to, length(u), length(l), bend);
+                // (A point on the joint is brought by the upper bone alone:
+                // the lower one keeps its bend.)
+                let lower = length(l) > 1e-6;
                 if arm {
                     let behind = base - body.tipped - 0.75 * PI - angle(u);
                     let was = *swing.get_or_insert_with(|| shoulder(out[b].turn, behind));
@@ -1875,10 +1878,14 @@ impl Rig {
                     }
                     let side = bend.signum() * FRAC_PI_2;
                     let fold = side + toward(side, bottom - top);
-                    folds[low][slot] = Some((fold - toward(angle(u), angle(l)), w));
+                    if lower {
+                        folds[low][slot] = Some((fold - toward(angle(u), angle(l)), w));
+                    }
                 } else {
                     out[b].turn = mixed(out[b].turn, top - angle(u), w);
-                    held[low][slot] = Some((bottom - angle(l), w));
+                    if lower {
+                        held[low][slot] = Some((bottom - angle(l), w));
+                    }
                 }
             };
             let brought = |does: bool| {
@@ -2004,7 +2011,10 @@ fn hash(a: f64, b: f64) -> f64 {
 /// middle joint goes forward (+1) or back.
 fn two_bones(from: P, to: P, a: f64, b: f64, bend: f64) -> (f64, f64, f64) {
     let d = sub(to, from);
-    let far = length(d).clamp((a - b).abs() + 1e-6, (a + b) * 0.9999).max(1e-6);
+    // (A lower bone of no length, its point on the joint, reaches no nearer
+    // or further than the upper one.)
+    let near = (a - b).abs() + 1e-6;
+    let far = length(d).clamp(near, ((a + b) * 0.9999).max(near)).max(1e-6);
     // Nearer than the end can come, the way turns to straight down: a point
     // that goes by the joint takes the limb round with it, not across at once.
     let near = (a - b).abs() - length(d);
@@ -2415,6 +2425,36 @@ mod tests {
         let r = r.unwrap();
         close(alone(&r, "hand", [4.0, -78.0], 0.0), [25.0, -135.0], 0.1);
         assert_eq!(r.bone("hand").and_then(|b| r.limb(b)).map(|b| r.name(b)), Some("arm"));
+    }
+
+    /// A point of the forearm on the elbow is brought there by the upper
+    /// arm alone.
+    #[test]
+    fn a_limb_brings_a_point_on_its_joint() {
+        let at_rest = spot(&rig(""), "fore", [0.0, -120.0], 0.0);
+        for to in [[20.0, -140.0], [30.0, -140.0], [0.0, -120.0]] {
+            let r = rig(&format!(
+                r#""reach_arm":[{},{}],"reach_at_arm":[0,-120],"lean":0"#,
+                to[0], to[1]
+            ));
+            let elbow = spot(&r, "fore", [0.0, -120.0], 0.0);
+            assert!(elbow.iter().all(|v| v.is_finite()), "{elbow:?}");
+            assert!(
+                length(sub(elbow, to)) <= length(sub(at_rest, to)) + 1e-9,
+                "{to:?}: {elbow:?}"
+            );
+        }
+        // As far from the shoulder as the elbow is, it is there, and the
+        // forearm keeps its bend (none: straight on from the upper arm).
+        let r = rig(r#""reach_arm":[18,-126],"reach_at_arm":[0,-120],"lean":0"#);
+        let elbow = spot(&r, "fore", [0.0, -120.0], 0.0);
+        close(elbow, [18.0, -126.0], 0.1);
+        let shoulder = spot(&r, "arm", [0.0, -150.0], 0.0);
+        close(
+            spot(&r, "fore", [0.0, -90.0], 0.0),
+            add(elbow, sub(elbow, shoulder)),
+            1e-6,
+        );
     }
 
     #[test]
