@@ -8,6 +8,10 @@ use super::*;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::OnceLock;
 
+/// Radians below level its thighs slope, at most, to put its feet on the
+/// ground from a seat: from one higher than that its feet hang.
+const PERCH: f64 = 0.6;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Does {
     Sit,
@@ -565,6 +569,14 @@ impl Rig {
         let hip = add(seat, sub(self.bones[b].pivot, self.parts.hip));
         // Under its knee; on a low seat, further out.
         let high = stand.to[1] - hip[1];
+        // On a seat so high that its thighs would slope down more than this
+        // to get its feet to the ground, they stay on the seat and its feet
+        // hang under its knees: it doesn't stand in a tall stool.
+        let (cos, sin) = (PERCH.cos(), PERCH.sin());
+        if high > shin + thigh * sin {
+            let to = [hip[0] + thigh * cos + 0.04 * shin, hip[1] + shin + thigh * sin];
+            return (to, 1.0);
+        }
         let out = (thigh * thigh - (high - shin) * (high - shin)).max(0.0).sqrt();
         let low = (1.0 - high / shin).clamp(0.0, 1.0);
         let to = [hip[0] + out + 0.04 * shin + 0.42 * shin * low, stand.to[1]];
@@ -1754,6 +1766,32 @@ mod tests {
         for foot in feet(&r, 0.0) {
             assert!(foot[0] > 35.0 && foot[1].abs() < 0.1, "{foot:?}");
         }
+    }
+
+    /// On a seat too high for its feet to reach the ground with its thighs
+    /// on the seat (a tall stool, or a chair for a child), its feet hang
+    /// ahead of the seat under its knees: it doesn't stand in front of it.
+    #[test]
+    fn its_feet_hang_from_a_high_seat() {
+        let r = does("", r#"{"do":"sit","to":[0,-90]}"#);
+        let hip = spot(&r, "hips", [0.0, -100.0], 0.5);
+        close(hip, [0.0, -103.0], 0.1);
+        let knee = spot(&r, "shin_n", [0.0, -50.0], 0.5);
+        assert!(knee[0] > 35.0 && knee[1] - hip[1] < 35.0, "{knee:?}");
+        for foot in feet(&r, 0.5) {
+            assert!(foot[1] < -20.0 && foot[0] > 30.0, "{foot:?}");
+        }
+        // (Its feet reach the ground from a seat a little lower, as before.)
+        let r = does("", r#"{"do":"sit","to":[0,-64]}"#);
+        for foot in feet(&r, 0.5) {
+            assert!(foot[1].abs() < 0.1, "{foot:?}");
+        }
+        flows(
+            &does("", r#"{"do":"sit","at":1,"until":3,"to":[0,-90]}"#),
+            0.0,
+            4.5,
+            2.0,
+        );
     }
 
     #[test]
