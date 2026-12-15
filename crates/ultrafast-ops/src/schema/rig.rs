@@ -317,9 +317,9 @@ pub(super) const OPS: &[OpSchema] = &[
             ("line", "color", "#6e3a30", "the lines where fingers touch"),
             (
                 "tones",
-                "color",
+                "text",
                 "",
-                "the skin's lit and shaded colors, as a path's `tones`",
+                "under `toon`: the skin's own base, shade and lit colors instead of the mood's, as a path's `tones`: \"#c98a6a #8c4f33 #e6ad8a\"",
             ),
             ("lit_width", "number", "2.5", "px of its lit edge under a `toon`"),
             ("shade_width", "number", "5", "px of its shaded edge under a `toon`"),

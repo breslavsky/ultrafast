@@ -642,7 +642,7 @@ pub fn check(doc: &Document) -> Vec<Issue> {
                 continue;
             };
             if let Some(Param::Text(s)) = node.params.get("tones")
-                && node.op == "path"
+                && matches!(node.op.as_str(), "path" | "hand")
                 && !s.starts_with('$')
                 && crate::ops::tones(s).is_none()
             {
@@ -1858,5 +1858,32 @@ mod tests {
         assert!(warned(
             r##""a":{"op":"glow","inputs":{"source":"b"}},"b":{"op":"solid"}"##
         ));
+    }
+
+    /// A hand's `tones` are a path's: three colors, each checked.
+    #[test]
+    fn a_hands_tones_are_three_colors_as_a_paths() {
+        let issues = |tones: &str| -> Vec<String> {
+            let doc = Document::from_json(&format!(
+                r##"{{"version":1,"format":{{"width":64,"height":64,"fps":30,"duration":1}},"output":"h",
+                "nodes":{{"h":{{"op":"hand","params":{{"tones":"{tones}"}}}}}}}}"##
+            ))
+            .unwrap();
+            check(&doc)
+                .into_iter()
+                .map(|i| format!("{}: {}", i.severity, i.message))
+                .collect()
+        };
+        assert!(
+            issues("#c98a6a #8c4f33 #e6ad8a").is_empty(),
+            "{:?}",
+            issues("#c98a6a #8c4f33 #e6ad8a")
+        );
+        let two = issues("#c98a6a #8c4f33");
+        assert!(
+            two.iter()
+                .any(|i| i.starts_with("error") && i.contains("not three colors")),
+            "{two:?}"
+        );
     }
 }

@@ -3053,8 +3053,8 @@ export interface HandParams {
   sleeve?: Param<Color>;
   /** as `index`, five angles */
   thumb?: Param<number | number[]>;
-  /** the skin's lit and shaded colors, as a path's `tones` */
-  tones?: Param<Color>;
+  /** under `toon`: the skin's own base, shade and lit colors instead of the mood's, as a path's `tones`: "#c98a6a #8c4f33 #e6ad8a" */
+  tones?: Param<string>;
   /** [degrees it bends back, degrees it bends to the side]. Default: the pose's. */
   wrist?: Param<number | [number, number]>;
   /** degrees it turns on the screen, clockwise. All 0: the fingers point right and the back of the hand faces the camera (a right hand's thumb up, a left hand's down). Default: 0. */

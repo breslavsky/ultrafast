@@ -17288,7 +17288,7 @@
                   "tones": {
                     "anyOf": [
                       {
-                        "$ref": "#/$defs/color"
+                        "type": "string"
                       },
                       {
                         "$ref": "#/$defs/animated"
@@ -17297,7 +17297,7 @@
                         "$ref": "#/$defs/component_param"
                       }
                     ],
-                    "description": "the skin's lit and shaded colors, as a path's `tones`"
+                    "description": "under `toon`: the skin's own base, shade and lit colors instead of the mood's, as a path's `tones`: \"#c98a6a #8c4f33 #e6ad8a\""
                   },
                   "wrist": {
                     "anyOf": [

@@ -1347,7 +1347,7 @@ class HandParams(TypedDict, total=False):
     skin: Union[Color, Animated, ComponentParam]  # its skin. Default: #d09a78.
     sleeve: Union[Color, Animated, ComponentParam]  # a sleeve in this color from just short of the wrist on past the elbow and out of the frame (none: a bare arm). Or draw your own and give it as the `sleeve` input: drawn in mm with the wrist at (0, 0) and the forearm toward -x (it is about 56 mm across at the wrist), long enough to leave the frame, it rides the forearm
     thumb: Union[float, Numbers, Animated, ComponentParam]  # as `index`, five angles
-    tones: Union[Color, Animated, ComponentParam]  # the skin's lit and shaded colors, as a path's `tones`
+    tones: Union[str, Animated, ComponentParam]  # under `toon`: the skin's own base, shade and lit colors instead of the mood's, as a path's `tones`: "#c98a6a #8c4f33 #e6ad8a"
     wrist: Union[float, Vec2, Animated, ComponentParam]  # [degrees it bends back, degrees it bends to the side]. Default: the pose's.
     yaw: Union[float, Animated, ComponentParam]  # degrees it turns on the screen, clockwise. All 0: the fingers point right and the back of the hand faces the camera (a right hand's thumb up, a left hand's down). Default: 0.
 
