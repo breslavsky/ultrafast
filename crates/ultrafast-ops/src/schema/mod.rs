@@ -1886,4 +1886,22 @@ mod tests {
             "{two:?}"
         );
     }
+
+    /// What `uf ops hand` says its items take, check takes.
+    #[test]
+    fn a_hands_items_take_their_fingers_and_the_angles_a_reach_keeps() {
+        let doc = Document::from_json(
+            r##"{"version":1,"format":{"width":64,"height":64,"fps":30,"duration":1},"output":"h",
+            "nodes":{"h":{"op":"hand","items":[
+              {"pose":"grip","at":0.6,"take":0.3,"index":0.4,"middle":[60,80,40,0],"thumb":[34,52,74,30,34]},
+              {"reach":"thumb","to":[9,9],"toward":-60,"radial":20,"palmar":10,"mcp":5,"ip":5},
+              {"reach":"index","to":[9,9],"mcp":20,"pip":30,"dip":10,"spread":0.1}]}}}"##,
+        )
+        .unwrap();
+        let issues: Vec<String> = check(&doc)
+            .into_iter()
+            .map(|i| format!("{}: {}", i.node, i.message))
+            .collect();
+        assert!(issues.is_empty(), "{issues:?}");
+    }
 }

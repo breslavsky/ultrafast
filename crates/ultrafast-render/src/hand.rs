@@ -1886,6 +1886,17 @@ mod tests {
     }
 
     #[test]
+    fn a_pose_items_fingers_change_that_pose() {
+        let h = hand_of(serde_json::json!({"op": "hand", "params": {"pose": "open"},
+            "items": [{"pose": "grip", "at": 0.6, "take": 0.3, "index": 0.4, "little": [10, 20, 30, 0]}]}));
+        let grip = pose("grip");
+        let p = h.posed(1.0);
+        assert!((p.fingers[0][0] - grip.fingers[0][0] - 16.0 * 0.4).abs() < 1e-9);
+        assert_eq!(p.fingers[3], [10.0, 20.0, 30.0, 0.0]);
+        assert_eq!(p.fingers[1], grip.fingers[1]);
+    }
+
+    #[test]
     fn its_params_and_items_are_checked() {
         let bad = |doc: serde_json::Value| {
             let n: Node = serde_json::from_value(doc).unwrap();

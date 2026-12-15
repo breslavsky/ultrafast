@@ -16706,6 +16706,17 @@
                       ],
                       "description": "tap, touch: how far it presses"
                     },
+                    "dip": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "reach with a finger: as `toward`"
+                    },
                     "down": {
                       "anyOf": [
                         {
@@ -16742,6 +16753,113 @@
                       ],
                       "description": "reach: mm the tip stays toward the camera from the wrist at least (on the face of a thing it holds)"
                     },
+                    "index": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "items": {
+                                "type": "number"
+                              },
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "pose: the index in that pose, as the param `index` (one number bends it further, four are its angles). Also `middle`, `ring`, `little`; `thumb` takes five"
+                    },
+                    "ip": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "reach with the thumb: as `toward`"
+                    },
+                    "little": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "items": {
+                                "type": "number"
+                              },
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "pose: as `index`"
+                    },
+                    "mcp": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "reach: as `toward`"
+                    },
+                    "middle": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "items": {
+                                "type": "number"
+                              },
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "pose: as `index`"
+                    },
+                    "palmar": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "reach with the thumb: as `toward`"
+                    },
+                    "pip": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "reach with a finger: as `toward`"
+                    },
                     "pose": {
                       "anyOf": [
                         {
@@ -16752,6 +16870,17 @@
                         }
                       ],
                       "description": "the hand comes to this pose by `at`, over `take`; the item's `index`..`thumb` change it as the params do"
+                    },
+                    "radial": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "reach with the thumb: as `toward`"
                     },
                     "reach": {
                       "anyOf": [
@@ -16769,6 +16898,38 @@
                         }
                       ],
                       "description": "that finger bends to put its tip on `to` from `from` until `until` (the hand stays): a thumb on a phone's key, fingers resting on their keys"
+                    },
+                    "ring": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "items": {
+                                "type": "number"
+                              },
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "pose: as `index`"
+                    },
+                    "spread": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "reach with a finger: as `toward` (-1..1)"
                     },
                     "take": {
                       "anyOf": [
@@ -16797,6 +16958,27 @@
                         }
                       ],
                       "description": "that finger presses: down to the bottom of a key at `at` (0.11 s down, 0.1 up)"
+                    },
+                    "thumb": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "items": {
+                                "type": "number"
+                              },
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        {
+                          "$ref": "#/$defs/animated"
+                        }
+                      ],
+                      "description": "pose: as `index`, five angles"
                     },
                     "to": {
                       "anyOf": [
