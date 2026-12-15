@@ -81,6 +81,13 @@ fn smooth(x: f64) -> f64 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// 0..1, how much an arm turned so (degrees: the arm, its forearm) is posed
+/// to hold something or to point, its elbow bent or the arm raised: doing
+/// that, it neither swings as it walks nor rests as it sits.
+fn posed_arm(upper: f64, fore: f64) -> f64 {
+    smooth((fore.abs() - 35.0) / 20.0).max(smooth((upper.abs() - 30.0) / 20.0))
+}
+
 /// The turn from `a` to `b`, the short way.
 fn toward(a: f64, b: f64) -> f64 {
     (b - a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
@@ -1289,7 +1296,7 @@ impl Rig {
                     // (An arm posed to hold something or to point, its elbow
                     // bent or the arm raised, is doing that.)
                     let fore = self.child[b].map_or(0.0, |l| turn[l]);
-                    let posed = smooth((fore.abs() - 35.0) / 20.0).max(smooth((turn[b].abs() - 30.0) / 20.0));
+                    let posed = posed_arm(turn[b], fore);
                     let free = (1.0 - self.arm_busy(side, b, t)) * (1.0 - posed);
                     // A free arm's pose to stand in gives way to the walk: it
                     // hangs, and swings from there.
@@ -1335,6 +1342,31 @@ impl Rig {
 
     /// How much an arm is kept from swinging, 0..1: it holds something or is
     /// on its way to, or it reaches for something.
+    /// A bone's own turn at `t` (degrees), as its settings and poses have it.
+    fn own_turn(&self, b: usize, t: f64) -> f64 {
+        let num = |p: &Param| p.eval(t).and_then(|v| v.first().copied()).unwrap_or(0.0);
+        let mut a = self.bones[b].turn.as_ref().map_or(0.0, num);
+        for p in &self.poses {
+            let w = p.weight.as_ref().map_or(0.0, num);
+            if w != 0.0 {
+                a += p
+                    .angles
+                    .iter()
+                    .filter(|(k, _)| *k == b)
+                    .map(|(_, v)| w * num(v))
+                    .sum::<f64>();
+            }
+        }
+        a
+    }
+
+    /// 0..1, how much an arm is posed by its own turns at `t` to do
+    /// something.
+    fn arm_posed(&self, arm: usize, t: f64) -> f64 {
+        let fore = self.child[arm].map_or(0.0, |l| self.own_turn(l, t));
+        posed_arm(self.own_turn(arm, t), fore)
+    }
+
     fn arm_busy(&self, side: usize, arm: usize, t: f64) -> f64 {
         let of = |p: &Param| p.eval(t).and_then(|v| v.first().copied()).unwrap_or(0.0);
         let held = self.held[side].as_ref().map_or(0.0, of);

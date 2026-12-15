@@ -694,7 +694,8 @@ impl Rig {
         Some(on(sum / all))
     }
 
-    /// Hands with nothing to do rest on its legs as it sits, or stoops low.
+    /// Hands with nothing to do rest on its legs as it sits, or stoops low;
+    /// an arm posed to hold something or to point keeps its pose.
     fn rests(&self, t: f64, body: &mut Body, stands: &[Option<Stand>], bent: Bend) {
         let mut much = smooth((bent.stoops() - 0.4) / 0.35);
         for a in self.acts.iter().filter(|a| a.does == Does::Sit) {
@@ -706,7 +707,8 @@ impl Rig {
         }
         for (side, arm) in self.parts.arms.iter().enumerate() {
             let Some(arm) = *arm else { continue };
-            let much = much * (1.0 - body.aims[arm].map_or(0.0, |a| a.much));
+            // (One it is posed to do something with keeps doing that.)
+            let much = much * (1.0 - body.aims[arm].map_or(0.0, |a| a.much)) * (1.0 - self.arm_posed(arm, t));
             if much > 0.0
                 && let Some(to) = self.rest(side, arm, body, stands)
             {
@@ -1792,6 +1794,28 @@ mod tests {
             4.5,
             2.0,
         );
+    }
+
+    /// An arm posed to do something (raised, or its elbow bent) keeps its
+    /// pose as it sits: only hands with nothing to do rest on its legs.
+    #[test]
+    fn a_posed_arm_keeps_its_pose_as_it_sits() {
+        for (pose, at) in [
+            (r#""turn_arm":160"#, [0.0, -165.0]),
+            (r#""turn_fore":-110"#, [0.0, -100.0]),
+        ] {
+            let stands = near(&does(pose, r#"{"do":"crouch","at":9}"#), 0.5);
+            let r = does(pose, r#"{"do":"sit","to":[0,-60]}"#);
+            let sits = near(&r, 0.5);
+            // (It sits 27 px lower.)
+            assert!(
+                length(sub(sits, add(stands, [0.0, 27.0]))) < 8.0,
+                "{pose}: {sits:?} {stands:?}"
+            );
+            assert!(sits[1] < at[1], "{pose}: {sits:?}");
+            let free = far(&r, 0.5);
+            assert!(free[1] > -80.0 && free[0] > 10.0, "{pose}: {free:?}");
+        }
     }
 
     #[test]
