@@ -70,8 +70,10 @@ impl Document {
     /// Whether rendering needs [`Document::flatten`] (components or timing).
     pub fn needs_flatten(&self) -> bool {
         // Audio drivers are baked into keyframes on the flattened copy, an
-        // `over`'s layers become a chain of two-input `over`s there, and a
-        // part of a pack that isn't there is said.
+        // `over`'s layers become a chain of two-input `over`s there, a part
+        // of a pack that isn't there is said, and keys written out of time
+        // order are put in it.
+        let unordered = |p: &BTreeMap<String, Param>| p.values().any(|p| p.key_out_of_order().is_some());
         !self.components.is_empty()
             || self.uses_shots()
             || self.nodes.values().any(|n| {
@@ -80,6 +82,8 @@ impl Document {
                     || n.layers().is_some()
                     || n.uses_cues()
                     || crate::pack::split(&n.op).is_some()
+                    || unordered(&n.params)
+                    || n.items.iter().any(|i| unordered(&i.params))
             })
     }
 
@@ -454,6 +458,7 @@ impl Reader<'_> {
             if let Some(read) = p.with_cues(k, &mut |c| self.time(c, id, chain)) {
                 *p = read;
             }
+            p.keys_in_time_order();
         }
     }
 }
@@ -596,6 +601,33 @@ mod tests {
         assert_eq!(resolve_chain(gate, 2.0), Some(1.0));
         assert_eq!(resolve_chain(&flat.chains["a/dot"], 2.0), Some(1.0));
         assert!(!flat.chains.contains_key("b/dot"));
+    }
+
+    /// Keys written out of time order play in time order, cued or not.
+    #[test]
+    fn keys_play_in_time_order_however_they_are_written() {
+        let doc = Document::from_json(
+            r##"{"version":1,"format":{"width":8,"height":8,"fps":30,"duration":1},"output":"dot",
+            "cues":{"names":{"late":0.2}},
+            "nodes":{"dot":{"op":"solid","params":{
+              "opacity":{"keys":[[0,0],[0.6,1],[0.3,0.5],[1,0]]},
+              "color":{"keys":[["@late","#000000"],[0.1,"#ffffff"]]}}}}}"##,
+        )
+        .unwrap();
+        assert!(doc.needs_flatten());
+        let flat = doc.flatten().unwrap();
+        let p = &flat.doc.nodes["dot"].params;
+        let at = |k: &str, t: f64| p[k].eval(t).unwrap()[0];
+        assert!((at("opacity", 0.15) - 0.25).abs() < 1e-9, "{}", at("opacity", 0.15));
+        assert!((at("opacity", 0.45) - 0.75).abs() < 1e-9, "{}", at("opacity", 0.45));
+        assert!((at("color", 0.05) - 1.0).abs() < 1e-9 && at("color", 0.3).abs() < 1e-9);
+        assert_eq!(p["opacity"].key_out_of_order(), None);
+        let doc = Document::from_json(
+            r##"{"version":1,"format":{"width":8,"height":8,"fps":30,"duration":1},"output":"dot",
+            "nodes":{"dot":{"op":"solid","params":{"opacity":{"keys":[[0,0],[1,1]]}}}}}"##,
+        )
+        .unwrap();
+        assert!(!doc.needs_flatten());
     }
 
     #[test]

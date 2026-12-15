@@ -233,6 +233,30 @@ impl Param {
         out
     }
 
+    /// Its keys in time order, however they were written (the order keys
+    /// are written in is not the order they play in: a list built out of
+    /// order played back and forth between them).
+    pub fn keys_in_time_order(&mut self) {
+        if let Param::Animated { keys, .. } = self
+            && keys.windows(2).any(|w| w[1].t < w[0].t)
+        {
+            keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+        }
+    }
+
+    /// The first key written before one at an earlier time: (its place from
+    /// 0, its time, and the time of the key before it). Keys with cues are
+    /// timed later, so aren't judged.
+    pub fn key_out_of_order(&self) -> Option<(usize, f64, f64)> {
+        match self {
+            Param::Animated { keys, .. } if keys.iter().all(|k| k.cue.is_none()) => keys
+                .windows(2)
+                .position(|w| w[1].t < w[0].t)
+                .map(|i| (i + 1, keys[i + 1].t, keys[i].t)),
+            _ => None,
+        }
+    }
+
     /// The param with its cues as seconds, by `time` (which is given each
     /// cue). `None` when it has none.
     pub fn with_cues(&self, name: &str, time: &mut dyn FnMut(&str) -> f64) -> Option<Param> {

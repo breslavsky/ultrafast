@@ -706,6 +706,17 @@ pub fn check(doc: &Document) -> Vec<Issue> {
                                 }
                                 issue(&path, severity, format!("param `{k}`: {msg}"));
                             }
+                            if let Some((i, t, before)) = v.key_out_of_order() {
+                                issue(
+                                    &path,
+                                    "warning",
+                                    format!(
+                                        "param `{k}`: key {} (at {t} s) is written after key {i} (at {before} s): \
+                                         keys play in time order, so it plays first; write them in that order",
+                                        i + 1
+                                    ),
+                                );
+                            }
                             if k == "size"
                                 && GLYPH_SIZES.contains(&node.op.as_str())
                                 && let Some(msg) = negative_size(v)
@@ -1786,6 +1797,21 @@ mod tests {
             assert_eq!(severity, "warning", "{params}: {message}");
         }
         assert_eq!(text_issue(r#"{"text":"Hi","position":540}"#, "position"), None);
+    }
+
+    #[test]
+    fn keys_out_of_time_order_are_a_warning() {
+        let (severity, message) =
+            text_issue(r#"{"text":"Hi","size":{"keys":[[0,80],[0.6,90],[0.3,70]]}}"#, "size").unwrap();
+        assert_eq!(severity, "warning");
+        assert!(
+            message.contains("key 3 (at 0.3 s) is written after key 2 (at 0.6 s)"),
+            "{message}"
+        );
+        assert_eq!(
+            text_issue(r#"{"text":"Hi","size":{"keys":[[0,80],[0.3,70],[0.3,90]]}}"#, "size"),
+            None
+        );
     }
 
     #[test]
