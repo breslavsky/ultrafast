@@ -839,7 +839,7 @@ mod tests {
                 let fits = match kind {
                     "C" => ty == "color" || ty.contains("color") || ty.starts_with("text"),
                     "W" => ty.contains("enum") || ty == "text",
-                    "P" | "T" | "F" | "X" => ty == "text",
+                    "P" | "M" | "T" | "F" | "X" => ty == "text",
                     _ => false,
                 };
                 assert!(fits, "`{op}.{key}` is {ty}, not {kind}");

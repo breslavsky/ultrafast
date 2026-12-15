@@ -21,6 +21,8 @@ pub enum Words {
     Name,
     /// The commands of a path.
     Path,
+    /// The commands of paths to morph through, `|` between them.
+    Paths,
     /// Letters that are drawn, of those the fonts that come with ultrafast
     /// have: others would have a font looked for, or fetched.
     Letters,
@@ -54,6 +56,7 @@ impl Words {
                     .all(|c| "MmLlHhVvCcSsQqTtAaZz0123456789eE+-., \n\r\t".contains(c))
                     && crate::path_text::largest_number(s) <= super::rules::MOST_NUMBER
             }
+            Words::Paths => s.split('|').all(|p| Words::Path.fit(p)),
             Words::Letters => s.chars().all(is_letter),
             Words::Font => FONTS.contains(&s),
             Words::FilmsOwn | Words::Nothing => s.is_empty(),
@@ -69,6 +72,9 @@ impl Words {
                 "it may hold a plain word, or the name of a thing (log.grip, man#hand_near), and nothing else"
             }
             Words::Path => "it may hold a path's commands, with numbers up to 1,000,000, and nothing else",
+            Words::Paths => {
+                "it may hold paths' commands, `|` between them, with numbers up to 1,000,000, and nothing else"
+            }
             Words::Letters => "it may hold plain letters and nothing else (no styling, no emoji)",
             Words::Font => {
                 "names a font that doesn't come with ultrafast: only those that do (ultrafast:sans, mono, serif, \
@@ -127,7 +133,8 @@ fn is_letter(c: char) -> bool {
 pub const WITH_ITEMS: &[&str] = &["hand", "rig", "scene2d"];
 
 /// The ops packs may use, each with its settings that may hold words:
-/// C colors, W a word, P a path, T letters, F a font, X a file of the film's.
+/// C colors, W a word, P a path, M paths to morph through, T letters, F a
+/// font, X a file of the film's.
 /// (A test keeps this to what ops really have.)
 pub const OPS: &[(&str, &str)] = &[
     ("aberration", ""),
@@ -195,7 +202,7 @@ pub const OPS: &[(&str, &str)] = &[
     ),
     (
         "path",
-        "cap:W color:C d:P fill_rule:W join:W kind:W limb:W stroke_color:C texture:W texture_color:C to:P tones:C",
+        "cap:W color:C d:P fill_rule:W join:W kind:W limb:W stroke_color:C texture:W texture_color:C to:M tones:C",
     ),
     ("rain", "color:C"),
     ("relight", "color:C"),
@@ -243,6 +250,7 @@ pub fn words(name: &str, key: &str) -> Words {
         Some("C") => Words::Color,
         Some("W") => Words::Word,
         Some("P") => Words::Path,
+        Some("M") => Words::Paths,
         Some("T") => Words::Letters,
         Some("F") => Words::Font,
         Some("X") => Words::FilmsOwn,
@@ -294,7 +302,10 @@ mod tests {
             }
         }
         for p in PATHS.iter().filter(|p| !matches!(**p, "Inter" | "Noto Sans")) {
-            assert!(!Words::Word.fit(p) && !Words::Path.fit(p), "{p}");
+            assert!(
+                !Words::Word.fit(p) && !Words::Path.fit(p) && !Words::Paths.fit(p),
+                "{p}"
+            );
         }
         for p in PATHS.iter().filter(|p| !matches!(**p, "Inter" | "Noto Sans")) {
             assert!(!Words::Name.fit(p), "{p}");
@@ -324,7 +335,8 @@ mod tests {
             "M0 0L-2e6 0",
             "m0 0 L1e999 1",
         ] {
-            assert!(!Words::Path.fit(path), "{path}");
+            assert!(!Words::Path.fit(path) && !Words::Paths.fit(path), "{path}");
+            assert!(!Words::Paths.fit(&format!("M0 0H9|{path}")), "{path}");
         }
         for styled in [
             "[x]{font=\"/a.ttf\"}",
@@ -350,6 +362,8 @@ mod tests {
             (Words::Word, "winter_night"),
             (Words::Path, "M-10.5 0L4e-2,3z"),
             (Words::Path, "M0 0L1000000 -1e6"),
+            (Words::Paths, "M0 0H10V10H0Z|M0 0H20V10H0Z | M0 0H30V10H0Z"),
+            (Words::Paths, "M-10.5 0L4e-2,3z"),
             (
                 Words::Letters,
                 "Caf\u{e9}, \u{20ac}5 \u{2014} \u{201c}hi\u{201d} 50% [x]",

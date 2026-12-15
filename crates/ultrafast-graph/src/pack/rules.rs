@@ -301,7 +301,7 @@ fn all_words(part: &Part, inner: &mut dyn FnMut(&str) -> Slots, out: &mut Vec<(S
             let kinds = words_at(&n.op, k, inner, 0);
             if named(s).is_some() {
                 // (What isn't written here can't be measured.)
-                if kinds.contains(&Words::Path) {
+                if kinds.contains(&Words::Path) || kinds.contains(&Words::Paths) {
                     say(format!("{id}.{k}"), &[Words::Path].into(), s);
                 }
             } else if !s.is_empty() {

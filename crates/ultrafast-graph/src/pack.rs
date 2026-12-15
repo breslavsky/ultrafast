@@ -2171,6 +2171,24 @@ mod tests {
         assert!(troubles(&long, &[]).contains("path's commands"));
     }
 
+    /// A path that morphs through several shapes (`|` between them) is
+    /// drawn, so a part may have one.
+    #[test]
+    fn a_part_may_morph_through_several_shapes() {
+        let part = |to: &str| {
+            one(
+                &format!(r#""n": {{"op": "path", "params": {{"d": "M0 0H10V10H0Z", "to": "{to}", "morph": 1.5}}}}"#),
+                "",
+            )
+        };
+        assert_eq!(troubles(&part("M0 0H20V10H0Z|M0 0H30V10H0Z"), &[]), "");
+        assert_eq!(troubles(&part("M0 0H20V10H0Z"), &[]), "");
+        assert!(troubles(&part("M0 0H20V10H0Z|/etc/passwd"), &[]).contains("paths' commands"));
+        // Only a morph's targets: a path is one shape.
+        let d = one(r#""n": {"op": "path", "params": {"d": "M0 0H10V10H0Z|M0 0H9V9Z"}}"#, "");
+        assert!(troubles(&d, &[]).contains("a path's commands"));
+    }
+
     #[test]
     fn a_pack_that_says_too_much_is_not_opened() {
         let f = Folder::new("words");

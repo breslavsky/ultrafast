@@ -438,9 +438,12 @@ fn pieces(n: &Node) -> u64 {
     for key in ["d", "to"] {
         match n.params.get(key) {
             Some(Param::Text(d)) if !d.starts_with('$') => {
-                let m = measure(d);
-                segments += m.0 as f64;
-                length = if key == "d" { m.1 } else { length.max(m.1) };
+                // (A morph's targets, `|` between them, each.)
+                for d in d.split('|') {
+                    let m = measure(d);
+                    segments += m.0 as f64;
+                    length = if key == "d" { m.1 } else { length.max(m.1) };
+                }
             }
             // (Rules let no setting give a path.)
             Some(_) => (segments, length) = (1e6, 1e9),
