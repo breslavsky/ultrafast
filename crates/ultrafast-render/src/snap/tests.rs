@@ -361,6 +361,30 @@ fn what_is_read_once_is_moved_whole() {
     }
 }
 
+/// A cutter read only as a mask's matte (a shoe cut out of a figure) is
+/// moved by its line as anything drawn is, through the camera.
+#[test]
+fn a_cutter_read_only_as_a_matte_follows_its_point() {
+    let held = snap(json!([{"what": "eraser_at", "to": "man.hand_near", "to_at": [40, -190], "turn": true}]));
+    let nodes = scene(
+        held,
+        json!({
+            "eraser": art(),
+            "eraser_at": {"op": "transform", "inputs": {"source": "eraser"}, "params": {"anchor": [0, 0], "position": [0, 0]}},
+            "cut": {"op": "mask", "params": {"mode": "alpha_inverted"}, "inputs": {"source": "stood", "matte": "eraser_at"}},
+            "world": {"op": "scene2d", "items": [
+                {"id": "mid", "source": "cut"}, {"id": "near", "source": "cup_at", "parallax": 1.3}]},
+            "man": with(man(), json!({"params": {"turn_arm_near": {"keys": [[0, -40], [2, 60], [6, -30]]}}})),
+        }),
+    );
+    let flat = laid(&film(nodes, json!({})));
+    for k in 0..36 {
+        let t = k as f64 / 6.0;
+        let (cutter, hand) = (lands(&flat, "eraser", [0.0, 0.0], t), palm(&flat, t));
+        assert!(far(cutter, hand) < 1e-6, "at {t}: {cutter:?} {hand:?}");
+    }
+}
+
 /// A camera keeps its eye on a hoof, whatever layer that is on.
 #[test]
 fn a_camera_looks_at_a_point() {
