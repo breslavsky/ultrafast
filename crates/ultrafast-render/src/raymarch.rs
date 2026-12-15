@@ -317,21 +317,27 @@ float4 shade(float2 pos, float px) {
   float3 acc = float3(0.0, 0.0, 0.0);
   float cover = 0.0;
   for (int s = 0; s < SAMPLES; s++) {
-    // Sub-pixel jitter (turned by the clock when the scene moves, so the
-    // motion-blur samples of a frame antialias too).
-    float a = (float(s) + 0.5) / float(SAMPLES) * 6.2831853 + JITTER;
-    float2 q = (pos + (SAMPLES > 1 ? float2(cos(a), sin(a)) * 0.38 : float2(0.0, 0.0)) - sz * 0.5) / (sz.y * 0.5);
+    // Sub-pixel positions on a golden-angle (Vogel) spiral that fills the
+    // pixel's disc evenly for any count, turned by the clock when the scene
+    // moves, so the motion-blur samples of a frame antialias too.
+    float a = float(s) * 2.3999632 + JITTER;
+    float rr = 0.5 * sqrt((float(s) + 0.5) / float(SAMPLES));
+    float2 q = (pos + (SAMPLES > 1 ? float2(cos(a), sin(a)) * rr : float2(0.0, 0.0)) - sz * 0.5) / (sz.y * 0.5);
     float3 rd = normalize(fw * focal + rt * q.x - up * q.y);
     float2 hit = march(eye, rd, MAXD);
+    // Each sample is tone-mapped before the samples are averaged. Averaging
+    // radiance first lets one sample on a surface brighter than 1 whiten
+    // the whole pixel, so the edges of emissive parts and of bright
+    // reflections would get no antialiasing however many samples there are.
     if (hit.x < 0.0) {
-      acc += BACKGROUND;
+      acc += aces(BACKGROUND * param(10));
     } else {
       float3 p = eye + rd * hit.x;
-      acc += lit(p, normalAt(p), -rd, hit.y, true);
+      acc += aces(lit(p, normalAt(p), -rd, hit.y, true) * param(10));
       cover += 1.0;
     }
   }
-  float3 c = aces(acc / float(SAMPLES) * param(10));
+  float3 c = acc / float(SAMPLES);
   // Misses add nothing when the background is transparent, so the average
   // is already premultiplied by coverage.
   float alpha = OPAQUE ? 1.0 : cover / float(SAMPLES);
