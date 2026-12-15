@@ -914,9 +914,23 @@ fn rounded(c: Rgb) -> Rgb {
     c.map(|v| (v * 255.0).round_ties_even().clamp(0.0, 255.0) / 255.0)
 }
 
-fn shifted(c: Rgb, [value, hue, amount, sat]: [f64; 4]) -> Rgb {
+fn smooth(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// A color's tone: its value moved, its hue pulled toward `hue` the short
+/// way round, its saturation scaled. A lit tone pulls a hue more than a
+/// quarter turn from the light's less, and one opposite it not at all:
+/// warm light turned blue cloth violet and teal a hard green, the long way
+/// round being as near.
+fn shifted(c: Rgb, [value, hue, amount, sat]: [f64; 4], lit: bool) -> Rgb {
     let [h, s, v] = to_hsv(c);
     let d = (hue - h + 0.5).rem_euclid(1.0) - 0.5;
+    let amount = match lit {
+        true => amount * smooth((0.5 - d.abs()) / 0.25),
+        false => amount,
+    };
     let v = if value > 0.0 {
         v + (1.0 - v) * value
     } else {
@@ -935,7 +949,7 @@ fn split(c: Rgb, m: &Mood) -> [Rgb; 3] {
     } else {
         c
     };
-    [base, shifted(base, m.shade), shifted(base, m.lit)]
+    [base, shifted(base, m.shade, false), shifted(base, m.lit, true)]
 }
 
 pub(crate) fn to_srgb(v: f64) -> f64 {
