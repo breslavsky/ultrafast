@@ -1190,7 +1190,11 @@ impl Hand {
                     hand.reaches.push(Reach {
                         finger,
                         to: Value::of_param(item.params.get("to").cloned(), &[0.0, 0.0]),
-                        from: number(&item.params, "from").unwrap_or(f64::NEG_INFINITY),
+                        // From its first moment or before, it is on its point
+                        // from the start: there is nothing for it to come from.
+                        from: number(&item.params, "from")
+                            .filter(|from| *from > 0.0)
+                            .unwrap_or(f64::NEG_INFINITY),
                         until: number(&item.params, "until").unwrap_or(f64::INFINITY),
                         take: number(&item.params, "take").unwrap_or(0.2).max(0.0),
                         front: number(&item.params, "front"),
@@ -1923,6 +1927,31 @@ mod tests {
                 "at {t}: the grip is at {grip:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_reach_from_the_first_moment_is_on_its_point_from_then() {
+        let reach = |from: Option<f64>| {
+            let mut item = serde_json::json!({"reach": "thumb", "to": [560, 700], "take": 0.2});
+            if let Some(f) = from {
+                item["from"] = serde_json::json!(f);
+            }
+            hand_of(serde_json::json!({"op": "hand",
+                "params": {"size": 2.0, "position": [500, 900], "yaw": -100, "pitch": -10, "roll": 180, "pose": "hold"},
+                "items": [item]}))
+        };
+        let always = reach(None);
+        for from in [0.0, -0.05] {
+            let h = reach(Some(from));
+            for t in [0.0, 0.05, 0.5] {
+                assert_eq!(tip_px(&h, t, 4), tip_px(&always, t, 4), "from {from} at {t}");
+            }
+        }
+        // Later, it comes from the pose over `take`.
+        let later = reach(Some(0.3));
+        assert_eq!(tip_px(&later, 0.3, 4), tip_px(&reach(Some(5.0)), 0.3, 4));
+        assert_ne!(tip_px(&later, 0.4, 4), tip_px(&later, 0.3, 4));
+        assert_eq!(tip_px(&later, 0.5, 4), tip_px(&always, 0.5, 4));
     }
 
     #[test]

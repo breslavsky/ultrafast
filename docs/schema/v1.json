@@ -16740,7 +16740,7 @@
                           "$ref": "#/$defs/cue"
                         }
                       ],
-                      "description": "reach: s it begins"
+                      "description": "reach: s it begins (0 or before: on its point from the start)"
                     },
                     "front": {
                       "anyOf": [

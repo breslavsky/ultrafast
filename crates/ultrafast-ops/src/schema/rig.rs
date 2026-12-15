@@ -382,7 +382,12 @@ pub(super) const OPS: &[OpSchema] = &[
                 "",
                 "touch, reach: the point px, in the space the hand is drawn in",
             ),
-            ("from", "number", "always", "reach: s it begins"),
+            (
+                "from",
+                "number",
+                "always",
+                "reach: s it begins (0 or before: on its point from the start)",
+            ),
             ("until", "number", "always", "reach: s it ends"),
             ("depth", "number", "1", "tap, touch: how far it presses"),
             ("down", "number", "0.11", "tap, touch: s down"),
