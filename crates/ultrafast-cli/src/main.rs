@@ -97,8 +97,10 @@ usage:
   ultrafast frames <doc.json> --out-dir DIR [--every N] [--size 720p|1080p|4k|WxH | --scale S] [--alpha]
                                              every Nth frame as a PNG, like `render` (--alpha keeps
                                              transparency)
-  ultrafast edit   <doc.json> <edits.json> [--out doc.json]
-                                             apply an edit batch, print change kind
+  ultrafast edit   <doc.json> <edits.json> [--out other.json]
+                                             apply an edit batch (all of it, or on an error none) and
+                                             save doc.json; print the kind of change. --out saves the
+                                             edited document there instead and leaves doc.json as it was
   ultrafast inspect <doc.json> --at T [--point X,Y]
                                              what is on screen at T: each element's document node,
                                              frame bounds and (for text) its words (JSON); with
@@ -838,16 +840,19 @@ fn main() -> Result<()> {
             report_diagnostics(&r);
         }
         "edit" => {
-            let mut doc = load(&doc_path()?)?;
+            let path = doc_path()?;
+            let mut doc = load(&path)?;
             let edits_path = pos.get(2).context("missing <edits.json>")?;
             let edits: Vec<Edit> =
                 ultrafast_graph::parse_edits(&serde_json::from_str(&std::fs::read_to_string(edits_path)?)?)
                     .map_err(anyhow::Error::msg)?;
             let change = doc.apply(&edits)?;
-            println!("{change:?}");
-            if let Some(out) = flag("--out") {
-                std::fs::write(out, doc.to_json())?;
-            }
+            // Saved where it was read, as `ultrafast_edit` saves it; --out
+            // writes it elsewhere and leaves the document as it was.
+            let out = flag("--out").map_or(path, PathBuf::from);
+            ultrafast_live::unfinished::replace(&out, doc.to_json())
+                .with_context(|| format!("writing {}", out.display()))?;
+            println!("{change:?} -> {}", out.display());
         }
         "inspect" => {
             let path = doc_path()?;
