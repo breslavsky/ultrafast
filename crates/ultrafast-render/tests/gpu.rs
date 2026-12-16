@@ -278,6 +278,25 @@ fn raymarch_renders_a_scene_written_as_a_distance_function() {
 }
 
 #[test]
+fn raymarch_antialiases_the_edge_of_a_surface_brighter_than_one() {
+    // A tilted square glowing at 16 times white over black: its edge pixels
+    // are partly covered, so with several samples they come out between
+    // the background and the surface, not all of them black or white.
+    let d = Document::from_json(
+        r##"{"version":1,"format":{"width":64,"height":64,"fps":30,"duration":1},"output":"rm",
+        "nodes":{"rm":{"op":"raymarch","params":{
+          "scene":"float2 map(float3 p) { return float2(sdBox(rotZ(p, 0.5), float3(0.6, 0.6, 0.2), 0.0), 20.0); }\nvoid material(float id, float3 p, float3 n, inout float3 albedo, inout float metallic, inout float roughness) { albedo = float3(16.0, 16.0, 16.0); metallic = 0.0; roughness = 0.5; }",
+          "orbit":[0,0,4],"fov":40,"background":"#000000","samples":4}}}}"##,
+    )
+    .unwrap();
+    let mut r = Renderer::new(Device::new().unwrap()).unwrap();
+    let (px, _) = r.render_rgba8(&d, 0.0).unwrap();
+    let partial = px.chunks(4).filter(|c| c[0] > 25 && c[0] < 230).count();
+    assert!(partial >= 40, "edge pixels between black and white: {partial}");
+    assert!(r.diagnostics().is_empty(), "{:?}", r.diagnostics());
+}
+
+#[test]
 fn raymarch_glass_shows_what_is_behind_it() {
     // A clear glass ball in front of a white wall: seen through, it is
     // light (the wall), not a dark solid.
