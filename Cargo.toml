@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.3.0+mf.2"
+version = "0.3.0+mf.3"
 edition = "2024"
 # The oldest Rust that builds it (cargo install says so on older ones).
 rust-version = "1.91"
