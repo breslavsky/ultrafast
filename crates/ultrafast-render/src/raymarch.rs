@@ -219,51 +219,69 @@ float3 surface(float3 p, float3 n, float3 v, float id) {
   return diffuse + (metal > 0.5 ? alb * env(reflect(-v, n)) * 0.8 : float3(0.0, 0.0, 0.0));
 }
 // Glass (a material with metallic < 0): refract in, march through the
-// solid to where the ray leaves it, refract out per color channel
-// (dispersion), tint by albedo with distance, reflect by Fresnel.
+// solid; at every inner face part of the light leaves (refracted out per
+// color channel, the dispersion) and the rest reflects on inside, by
+// Fresnel, so facets show the many paths cut glass shows. Tinted by albedo
+// with the distance travelled; the outer face reflects the studio by
+// Fresnel and the light as a sharp highlight.
+float3 glassLeaves(float3 pos, float3 rd, float3 ne, float rough) {
+  float3 mid = refract(rd, ne, GLASS_IOR);
+  float2 behind = march(pos + mid * 0.01, mid, 20.0);
+  if (behind.x > 0.0) {
+    float3 hp = pos + mid * (0.01 + behind.x);
+    return surface(hp, normalAt(hp), -mid, behind.y);
+  }
+  float3 col = float3(0.0, 0.0, 0.0);
+  for (int c = 0; c < 3; c++) {
+    float eta = GLASS_IOR * (1.0 + (float(c) - 1.0) * 0.012 * GLASS_DISPERSION);
+    float3 rdo = refract(rd, ne, eta);
+    // A channel that cannot leave where the middle of the spectrum can
+    // leaves with it: its own mirror direction would paint a facet in one
+    // pure colour.
+    if (dot(rdo, rdo) < 1e-6) rdo = mid;
+    float3 e = lerp(env(rdo), env(normalize(rdo + ne * rough)), saturate(rough * 2.0));
+    col[c] = e[c];
+  }
+  return col;
+}
 float3 glassAt(float3 p, float3 n, float3 v, float3 tint, float rough) {
   float3 rd = refract(-v, n, 1.0 / GLASS_IOR);
   float3 pos = p;
   float travel = 0.0;
-  float3 ne = n;
-  // Through the solid: march to where the ray meets the inside of the
-  // surface; leave if it can, else reflect inside (up to four times).
-  for (int b = 0; b < 4; b++) {
-    float t = 0.02;
-    for (int i = 0; i < 64; i++) {
+  float carry = 1.0;
+  float3 col = float3(0.0, 0.0, 0.0);
+  for (int b = 0; b < 6; b++) {
+    // March to where the ray meets the inside of the surface, in steps
+    // small enough not to pass through a thin rim.
+    float t = 0.01;
+    for (int i = 0; i < 128; i++) {
       float h = -map(pos + rd * t).x;
-      if (h < 0.0005) break;
-      t += max(h, 0.004);
+      if (h < 0.0004) break;
+      t += max(h, 0.0015);
     }
     pos += rd * t;
     travel += t;
-    ne = -normalAt(pos);
+    float3 ne = -normalAt(pos);
     float3 out_ = refract(rd, ne, GLASS_IOR);
-    if (dot(out_, out_) > 1e-6) break;
-    rd = reflect(rd, ne);
-  }
-  // What lies behind: the scene where the middle of the spectrum lands,
-  // else the environment, split by wavelength.
-  float3 mid = refract(rd, ne, GLASS_IOR);
-  if (dot(mid, mid) < 1e-6) mid = reflect(rd, ne);
-  float2 behind = march(pos + mid * 0.01, mid, 20.0);
-  float3 col = float3(0.0, 0.0, 0.0);
-  if (behind.x > 0.0) {
-    float3 hp = pos + mid * (0.01 + behind.x);
-    col = surface(hp, normalAt(hp), -mid, behind.y);
-  } else {
-    for (int c = 0; c < 3; c++) {
-      float eta = GLASS_IOR * (1.0 + (float(c) - 1.0) * 0.012 * GLASS_DISPERSION);
-      float3 rdo = refract(rd, ne, eta);
-      if (dot(rdo, rdo) < 1e-6) rdo = reflect(rd, ne);
-      float3 e = lerp(env(rdo), env(normalize(rdo + ne * rough)), saturate(rough * 2.0));
-      col[c] = e[c];
+    float3 absorb = pow(max(tint, 0.001), travel * 0.6);
+    if (dot(out_, out_) > 1e-6) {
+      float co = saturate(dot(out_, -ne));
+      float f = 0.04 + 0.96 * pow(1.0 - co, 5.0);
+      col += carry * (1.0 - f) * absorb * glassLeaves(pos, rd, ne, rough);
+      carry *= f;
+      if (carry < 0.02) break;
     }
+    rd = reflect(rd, ne);
+    pos += rd * 0.002;
   }
-  col *= pow(max(tint, 0.001), travel * 0.6);
   float nv = saturate(dot(n, v));
   float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-  return lerp(col, env(reflect(-v, n)), fr);
+  col = lerp(col, env(reflect(-v, n)), fr);
+  float3 Lv = lightPos() - p;
+  float3 L = normalize(Lv);
+  float nl = saturate(dot(n, L));
+  float spec = ggx(saturate(dot(n, normalize(L + v))), max(rough * rough, 0.002)) * 0.25;
+  return col + fr * spec * nl * LIGHTC / dot(Lv, Lv);
 }
 float3 lit(float3 p, float3 n, float3 v, float id, bool bounce) {
   float3 alb = float3(0.8, 0.8, 0.8); float metal = 0.0, rough = 0.5;
@@ -294,7 +312,9 @@ float3 lit(float3 p, float3 n, float3 v, float id, bool bounce) {
       float3 a2 = float3(0.8, 0.8, 0.8); float m2 = 0.0, r2 = 0.5;
       material(hit.y, hp, hn, a2, m2, r2);
       float3 L2 = lightPos() - hp;
-      refl = a2 * (saturate(dot(hn, normalize(L2))) * LIGHTC / dot(L2, L2) * 0.8 + env(hn) * 0.3)
+      // Glass seen in a reflection is still glass, not a lit solid.
+      if (m2 < -0.5) refl = glassAt(hp, hn, -r, a2, r2);
+      else refl = a2 * (saturate(dot(hn, normalize(L2))) * LIGHTC / dot(L2, L2) * 0.8 + env(hn) * 0.3)
            + (m2 > 0.5 ? a2 * env(reflect(r, hn)) * 0.6 : float3(0.0, 0.0, 0.0));
     }
   }

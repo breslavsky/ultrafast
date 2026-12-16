@@ -314,6 +314,32 @@ fn raymarch_glass_shows_what_is_behind_it() {
 }
 
 #[test]
+fn raymarch_glass_facets_are_not_painted_one_pure_colour() {
+    // A cut glass octahedron in the lightbox: where one colour channel is
+    // totally reflected inside and the others leave, the facet shows the
+    // dispersion's fringe, never a patch of one pure colour (78 such pixels
+    // when each channel was mirrored on its own, 22 now).
+    let d = Document::from_json(
+        r##"{"version":1,"format":{"width":128,"height":128,"fps":30,"duration":1},"output":"rm",
+        "nodes":{"rm":{"op":"raymarch","params":{
+          "scene":"float2 map(float3 p) { float3 q = rotX(rotY(p, 0.6), 0.5); return float2((abs(q.x) + abs(q.y) + abs(q.z) - 1.0) * 0.577, 9.0); }",
+          "orbit":[20,15,4],"fov":40,"environment":"lightbox","background":"#000000","samples":2}}}}"##,
+    )
+    .unwrap();
+    let mut r = Renderer::new(Device::new().unwrap()).unwrap();
+    let (px, _) = r.render_rgba8(&d, 0.0).unwrap();
+    let pure = px
+        .chunks(4)
+        .filter(|c| {
+            let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+            hi > 120 && (lo as u32) * 5 < hi as u32
+        })
+        .count();
+    assert!(pure < 40, "pixels of one pure colour: {pure}");
+    assert!(r.diagnostics().is_empty(), "{:?}", r.diagnostics());
+}
+
+#[test]
 fn raymarch_extrudes_a_2d_layer_into_a_solid() {
     // A white disc drawn in ultrafast, softened, becomes a 3D puck seen head on:
     // solid where the disc was, see-through outside it.
