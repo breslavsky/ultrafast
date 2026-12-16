@@ -312,7 +312,9 @@ float3 lit(float3 p, float3 n, float3 v, float id, bool bounce) {
       float3 a2 = float3(0.8, 0.8, 0.8); float m2 = 0.0, r2 = 0.5;
       material(hit.y, hp, hn, a2, m2, r2);
       float3 L2 = lightPos() - hp;
-      refl = a2 * (saturate(dot(hn, normalize(L2))) * LIGHTC / dot(L2, L2) * 0.8 + env(hn) * 0.3)
+      // Glass seen in a reflection is still glass, not a lit solid.
+      if (m2 < -0.5) refl = glassAt(hp, hn, -r, a2, r2);
+      else refl = a2 * (saturate(dot(hn, normalize(L2))) * LIGHTC / dot(L2, L2) * 0.8 + env(hn) * 0.3)
            + (m2 > 0.5 ? a2 * env(reflect(r, hn)) * 0.6 : float3(0.0, 0.0, 0.0));
     }
   }
