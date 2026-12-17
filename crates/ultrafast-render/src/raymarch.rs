@@ -336,13 +336,27 @@ float4 shade(float2 pos, float px) {
   float focal = 1.0 / tan(radians(param(6)) * 0.5);
   float3 acc = float3(0.0, 0.0, 0.0);
   float cover = 0.0;
-  for (int s = 0; s < SAMPLES; s++) {
+  // A pixel that sees glass takes GLASS_SAMPLES: light leaving a glass disc
+  // by its rim draws lines far thinner than a pixel, which a few samples
+  // catch at intervals and draw as rows of dots. The rest keep SAMPLES.
+  int count = SAMPLES;
+  if (SAMPLES > 1 && GLASS_SAMPLES > SAMPLES) {
+    float2 c0 = (pos - sz * 0.5) / (sz.y * 0.5);
+    float3 rd0 = normalize(fw * focal + rt * c0.x - up * c0.y);
+    float2 h0 = march(eye, rd0, MAXD);
+    if (h0.x > 0.0) {
+      float3 a0 = float3(0.8, 0.8, 0.8); float m0 = 0.0, r0 = 0.5;
+      material(h0.y, eye + rd0 * h0.x, -rd0, a0, m0, r0);
+      if (m0 < -0.5) count = GLASS_SAMPLES;
+    }
+  }
+  for (int s = 0; s < count; s++) {
     // Sub-pixel positions on a golden-angle (Vogel) spiral that fills the
     // pixel's disc evenly for any count, turned by the clock when the scene
     // moves, so the motion-blur samples of a frame antialias too.
     float a = float(s) * 2.3999632 + JITTER;
-    float rr = 0.5 * sqrt((float(s) + 0.5) / float(SAMPLES));
-    float2 q = (pos + (SAMPLES > 1 ? float2(cos(a), sin(a)) * rr : float2(0.0, 0.0)) - sz * 0.5) / (sz.y * 0.5);
+    float rr = 0.5 * sqrt((float(s) + 0.5) / float(count));
+    float2 q = (pos + (count > 1 ? float2(cos(a), sin(a)) * rr : float2(0.0, 0.0)) - sz * 0.5) / (sz.y * 0.5);
     float3 rd = normalize(fw * focal + rt * q.x - up * q.y);
     float2 hit = march(eye, rd, MAXD);
     // Each sample is tone-mapped before the samples are averaged. Averaging
@@ -357,10 +371,10 @@ float4 shade(float2 pos, float px) {
       cover += 1.0;
     }
   }
-  float3 c = acc / float(SAMPLES);
+  float3 c = acc / float(count);
   // Misses add nothing when the background is transparent, so the average
   // is already premultiplied by coverage.
-  float alpha = OPAQUE ? 1.0 : cover / float(SAMPLES);
+  float alpha = OPAQUE ? 1.0 : cover / float(count);
   return float4(c, alpha);
 }
 "#;
@@ -450,7 +464,7 @@ pub fn expand(doc: &Document) -> (Document, Vec<(String, String)>) {
         // stays static (rendered once, then cached).
         let moving = node.is_animated() || scene.contains("time(");
         let header = format!(
-            "#define SAMPLES {samples}\n#define MAXD {:.2}\n#define BOUNCE {}\n#define OPAQUE {}\n#define JITTER {}\n#define BACKGROUND ({background})\nstatic const float3 LIGHTC = float3({:.5}, {:.5}, {:.5});\n#define GLASS_IOR {:.4}\n#define GLASS_DISPERSION {:.4}\n",
+            "#define SAMPLES {samples}\n#define GLASS_SAMPLES 16\n#define MAXD {:.2}\n#define BOUNCE {}\n#define OPAQUE {}\n#define JITTER {}\n#define BACKGROUND ({background})\nstatic const float3 LIGHTC = float3({:.5}, {:.5}, {:.5});\n#define GLASS_IOR {:.4}\n#define GLASS_DISPERSION {:.4}\n",
             num(&node, "max_distance", 80.0),
             if matches!(node.params.get("bounce"), Some(Param::Bool(false))) {
                 "false"
