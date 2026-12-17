@@ -449,7 +449,11 @@ pub fn expand(doc: &Document) -> (Document, Vec<(String, String)>) {
             ));
         }
         let env_kind = text(&node, "environment").unwrap_or("studio");
-        let samples = num(&node, "samples", 2.0).clamp(1.0, 8.0) as i32;
+        // A film asks for 1 to 8 samples; an export's quality level may ask
+        // for more and sets what a pixel that meets glass takes.
+        let (least, glass_samples) = doc.raymarch_samples.unwrap_or((0, 16));
+        let samples = (num(&node, "samples", 2.0).clamp(1.0, 8.0) as i32).max(least.min(256) as i32);
+        let glass_samples = glass_samples.min(256) as i32;
         let light = color3(&node, "light_color", [1.0, 0.95, 0.88]);
         let li = num(&node, "light_intensity", 40.0);
         let bg = text(&node, "background").unwrap_or("environment");
@@ -465,7 +469,7 @@ pub fn expand(doc: &Document) -> (Document, Vec<(String, String)>) {
         // stays static (rendered once, then cached).
         let moving = node.is_animated() || scene.contains("time(");
         let header = format!(
-            "#define SAMPLES {samples}\n#define GLASS_SAMPLES 16\n#define MAXD {:.2}\n#define BOUNCE {}\n#define OPAQUE {}\n#define JITTER {}\n#define BACKGROUND ({background})\nstatic const float3 LIGHTC = float3({:.5}, {:.5}, {:.5});\n#define GLASS_IOR {:.4}\n#define GLASS_DISPERSION {:.4}\n",
+            "#define SAMPLES {samples}\n#define GLASS_SAMPLES {glass_samples}\n#define MAXD {:.2}\n#define BOUNCE {}\n#define OPAQUE {}\n#define JITTER {}\n#define BACKGROUND ({background})\nstatic const float3 LIGHTC = float3({:.5}, {:.5}, {:.5});\n#define GLASS_IOR {:.4}\n#define GLASS_DISPERSION {:.4}\n",
             num(&node, "max_distance", 80.0),
             if matches!(node.params.get("bounce"), Some(Param::Bool(false))) {
                 "false"
