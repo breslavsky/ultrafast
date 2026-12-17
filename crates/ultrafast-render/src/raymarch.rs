@@ -206,6 +206,8 @@ float3 env(float3 d) {
 }
 
 const LIT: &str = r#"
+// Set by glassAt: whether the samples of a pixel met glass anywhere.
+static bool SAW_GLASS = false;
 // ---- shading -------------------------------------------------------------
 float3 lightPos() { return float3(param(7), param(8), param(9)); }
 // A surface lit simply (no glass, no traced bounce): what glass and
@@ -245,6 +247,7 @@ float3 glassLeaves(float3 pos, float3 rd, float3 ne, float rough) {
   return col;
 }
 float3 glassAt(float3 p, float3 n, float3 v, float3 tint, float rough) {
+  SAW_GLASS = true;
   float3 rd = refract(-v, n, 1.0 / GLASS_IOR);
   float3 pos = p;
   float travel = 0.0;
@@ -336,20 +339,15 @@ float4 shade(float2 pos, float px) {
   float focal = 1.0 / tan(radians(param(6)) * 0.5);
   float3 acc = float3(0.0, 0.0, 0.0);
   float cover = 0.0;
-  // A pixel that sees glass takes GLASS_SAMPLES: light leaving a glass disc
-  // by its rim draws lines far thinner than a pixel, which a few samples
-  // catch at intervals and draw as rows of dots. The rest keep SAMPLES.
+  // A pixel that sees glass, directly, at its edge or in a reflection, is
+  // drawn again with GLASS_SAMPLES: light leaving a glass disc by its rim
+  // draws lines far thinner than a pixel, which a few samples catch at
+  // intervals and draw as rows of dots. The rest keep SAMPLES.
   int count = SAMPLES;
-  if (SAMPLES > 1 && GLASS_SAMPLES > SAMPLES) {
-    float2 c0 = (pos - sz * 0.5) / (sz.y * 0.5);
-    float3 rd0 = normalize(fw * focal + rt * c0.x - up * c0.y);
-    float2 h0 = march(eye, rd0, MAXD);
-    if (h0.x > 0.0) {
-      float3 a0 = float3(0.8, 0.8, 0.8); float m0 = 0.0, r0 = 0.5;
-      material(h0.y, eye + rd0 * h0.x, -rd0, a0, m0, r0);
-      if (m0 < -0.5) count = GLASS_SAMPLES;
-    }
-  }
+  for (int pass = 0; pass < 2; pass++) {
+  SAW_GLASS = false;
+  acc = float3(0.0, 0.0, 0.0);
+  cover = 0.0;
   for (int s = 0; s < count; s++) {
     // Sub-pixel positions on a golden-angle (Vogel) spiral that fills the
     // pixel's disc evenly for any count, turned by the clock when the scene
@@ -370,6 +368,9 @@ float4 shade(float2 pos, float px) {
       acc += aces(lit(p, normalAt(p), -rd, hit.y, true) * param(10));
       cover += 1.0;
     }
+  }
+  if (pass > 0 || !SAW_GLASS || SAMPLES < 2 || GLASS_SAMPLES <= SAMPLES) break;
+  count = GLASS_SAMPLES;
   }
   float3 c = acc / float(count);
   // Misses add nothing when the background is transparent, so the average
