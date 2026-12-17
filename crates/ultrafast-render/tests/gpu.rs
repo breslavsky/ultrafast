@@ -358,9 +358,17 @@ fn raymarch_glass_is_sampled_alike_whatever_the_samples_asked() {
     let (few, _) = r.render_rgba8(&doc(2), 0.0).unwrap();
     let (many, _) = r.render_rgba8(&doc(8), 0.0).unwrap();
     // Inside the lens's outline, where both renders cover the pixel whole.
-    let inside: Vec<_> = few.chunks(4).zip(many.chunks(4)).filter(|(a, b)| a[3] == 255 && b[3] == 255).collect();
+    let inside: Vec<_> = few
+        .chunks(4)
+        .zip(many.chunks(4))
+        .filter(|(a, b)| a[3] == 255 && b[3] == 255)
+        .collect();
     assert!(inside.len() > 300, "the lens is drawn: {} pixels", inside.len());
-    let worst = inside.iter().flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i]))).max().unwrap();
+    let worst = inside
+        .iter()
+        .flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i])))
+        .max()
+        .unwrap();
     assert!(worst <= 2, "the most a channel differs: {worst}");
     assert!(r.diagnostics().is_empty(), "{:?}", r.diagnostics());
 }
