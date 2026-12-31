@@ -205,7 +205,7 @@ float3 env(float3 d) {
     }
 }
 
-const LIT: &str = r#"
+const LIT_SURFACE: &str = r#"
 // Set by glassAt: whether the samples of a pixel met glass anywhere.
 static bool SAW_GLASS = false;
 // ---- shading -------------------------------------------------------------
@@ -226,12 +226,21 @@ float3 surface(float3 p, float3 n, float3 v, float id) {
 // Fresnel, so facets show the many paths cut glass shows. Tinted by albedo
 // with the distance travelled; the outer face reflects the studio by
 // Fresnel and the light as a sharp highlight.
-float3 glassLeaves(float3 pos, float3 rd, float3 ne, float rough) {
+// Glass is written out twice, since a shader cannot call itself: light
+// that leaves a glass body and meets glass again (the far wall of a
+// tumbler, a pane behind a pane) goes through that second body too, and
+// only what it meets after it, a third body, is the dim mirror `surface`
+// draws.
+"#;
+
+const GLASS: &str = r#"
+float3 @LEAVES@(float3 pos, float3 rd, float3 ne, float rough) {
   float3 mid = refract(rd, ne, GLASS_IOR);
   float2 behind = march(pos + mid * 0.01, mid, 20.0);
   if (behind.x > 0.0) {
     float3 hp = pos + mid * (0.01 + behind.x);
-    return surface(hp, normalAt(hp), -mid, behind.y);
+    float3 hn = normalAt(hp);
+@BEHIND@
   }
   float3 col = float3(0.0, 0.0, 0.0);
   for (int c = 0; c < 3; c++) {
@@ -246,14 +255,14 @@ float3 glassLeaves(float3 pos, float3 rd, float3 ne, float rough) {
   }
   return col;
 }
-float3 glassAt(float3 p, float3 n, float3 v, float3 tint, float rough) {
+float3 @AT@(float3 p, float3 n, float3 v, float3 tint, float rough) {
   SAW_GLASS = true;
   float3 rd = refract(-v, n, 1.0 / GLASS_IOR);
   float3 pos = p;
   float travel = 0.0;
   float carry = 1.0;
   float3 col = float3(0.0, 0.0, 0.0);
-  for (int b = 0; b < 6; b++) {
+  for (int b = 0; b < @BOUNCES@; b++) {
     // March to where the ray meets the inside of the surface, in steps
     // small enough not to pass through a thin rim.
     float t = 0.01;
@@ -270,7 +279,7 @@ float3 glassAt(float3 p, float3 n, float3 v, float3 tint, float rough) {
     if (dot(out_, out_) > 1e-6) {
       float co = saturate(dot(out_, -ne));
       float f = 0.04 + 0.96 * pow(1.0 - co, 5.0);
-      col += carry * (1.0 - f) * absorb * glassLeaves(pos, rd, ne, rough);
+      col += carry * (1.0 - f) * absorb * @LEAVES@(pos, rd, ne, rough);
       carry *= f;
       if (carry < 0.02) break;
     }
@@ -286,6 +295,24 @@ float3 glassAt(float3 p, float3 n, float3 v, float3 tint, float rough) {
   float spec = ggx(saturate(dot(n, normalize(L + v))), max(rough * rough, 0.002)) * 0.25;
   return col + fr * spec * nl * LIGHTC / dot(Lv, Lv);
 }
+"#;
+
+/// The glass functions, once for the body a ray meets after another glass
+/// body (`glassAtLast`, fewer inner reflections) and once for the first.
+fn glass() -> String {
+    let last = GLASS
+        .replace("@LEAVES@", "glassLeavesLast")
+        .replace("@AT@", "glassAtLast")
+        .replace("@BOUNCES@", "3")
+        .replace("@BEHIND@", "    return surface(hp, hn, -mid, behind.y);");
+    let first = GLASS.replace("@LEAVES@", "glassLeaves").replace("@AT@", "glassAt").replace("@BOUNCES@", "6").replace(
+        "@BEHIND@",
+        "    float3 alb = float3(0.8, 0.8, 0.8); float metal = 0.0, r2 = 0.5;\n    material(behind.y, hp, hn, alb, metal, r2);\n    if (metal < -0.5) return glassAtLast(hp, hn, -mid, alb, r2);\n    return surface(hp, hn, -mid, behind.y);",
+    );
+    format!("{last}{first}")
+}
+
+const LIT: &str = r#"
 float3 lit(float3 p, float3 n, float3 v, float id, bool bounce) {
   float3 alb = float3(0.8, 0.8, 0.8); float metal = 0.0, rough = 0.5;
   material(id, p, n, alb, metal, rough);
@@ -494,8 +521,9 @@ pub fn expand(doc: &Document) -> (Document, Vec<(String, String)>) {
             DEFAULT_MATERIAL
         };
         let code = format!(
-            "{header}{LIB}\n// ---- scene\n{scene}\n{material}{TRACE}{}{LIT}{DRIVER}",
-            environment(env_kind)
+            "{header}{LIB}\n// ---- scene\n{scene}\n{material}{TRACE}{}{LIT_SURFACE}{}{LIT}{DRIVER}",
+            environment(env_kind),
+            glass()
         );
         let mut params: std::collections::BTreeMap<String, Param> = std::collections::BTreeMap::new();
         params.insert("code".into(), Param::Text(code));

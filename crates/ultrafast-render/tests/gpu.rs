@@ -314,6 +314,25 @@ fn raymarch_glass_shows_what_is_behind_it() {
 }
 
 #[test]
+fn raymarch_glass_behind_glass_shows_what_is_behind_both() {
+    // Two clear panes one behind the other in front of a white wall, as the
+    // near and the far wall of a tumbler are: the wall shows through both.
+    // The second pane was drawn as a dim mirror, so a hollow vessel was black.
+    let d = Document::from_json(
+        r##"{"version":1,"format":{"width":64,"height":64,"fps":30,"duration":1},"output":"rm",
+        "nodes":{"rm":{"op":"raymarch","params":{
+          "scene":"float2 map(float3 p) { float2 r = float2(p.z + 3.0, 7.0); r = opU(r, float2(sdBox(p - float3(0.0, 0.0, 0.5), float3(1.0, 1.0, 0.06), 0.0), 9.0)); return opU(r, float2(sdBox(p + float3(0.0, 0.0, 0.5), float3(1.0, 1.0, 0.06), 0.0), 9.0)); }",
+          "orbit":[0,0,5],"light":[0,0,6],"light_intensity":60,"samples":1}}}}"##,
+    )
+    .unwrap();
+    let mut r = Renderer::new(Device::new().unwrap()).unwrap();
+    let (px, _) = r.render_rgba8(&d, 0.0).unwrap();
+    let c = &px[(32 * 64 + 32) * 4..(32 * 64 + 32) * 4 + 3];
+    assert!(c.iter().all(|&v| v > 90), "the wall shows through both panes: {c:?}");
+    assert!(r.diagnostics().is_empty(), "{:?}", r.diagnostics());
+}
+
+#[test]
 fn raymarch_glass_facets_are_not_painted_one_pure_colour() {
     // A cut glass octahedron in the lightbox: where one colour channel is
     // totally reflected inside and the others leave, the facet shows the
